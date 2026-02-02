@@ -12,7 +12,7 @@ type SignalPayload =
   | { type: 'ice'; candidate: RTCIceCandidateInit }
   | { type: 'hangup' };
 
-// const BACKEND_URL = 'http://localhost:3000';
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || window.location.origin;
 
 export default function App() {
   const [status, setStatus] = useState<'idle' | 'waiting' | 'in_call'>('idle');
@@ -188,7 +188,6 @@ export default function App() {
 
   // ✅ Создаём socket ТОЛЬКО в useEffect
   useEffect(() => {
-    const BACKEND_URL = window.location.origin;
     const s = io(BACKEND_URL, {
       autoConnect: true,
       transports: ['websocket'],
@@ -244,15 +243,17 @@ export default function App() {
         ? 'dotWaiting'
         : 'dotIdle';
 
+  const [controls, showControls] = useState(true);
+
   return (
-    <div className="stage">
-      <video ref={remoteVideoRef} className={`remoteVideo ${remoteFit}`} autoPlay playsInline />
+    <div className="stage" onClick={() => showControls(val => !val)}>
+      <video ref={remoteVideoRef} className={`remoteVideo ${remoteFit} ${dotClass === 'dotInCall' ? 'visible' : ''}`} autoPlay playsInline />
       
       <div className={`localPip ${localPortrait ? 'portrait' : ''}`}>
         <video ref={localVideoRef} autoPlay playsInline muted />
       </div>
 
-      <div className="topBar">
+      <div className={`topBar ${controls ? 'visible' : ''}`}>
         {/* <div className="badges">
           <span className="badge">socket: {socketId || '...'}</span>
           {peerId && <span className="badge">peer: {peerId}</span>}
@@ -266,7 +267,7 @@ export default function App() {
 
       
 
-      <div className="controls">
+      <div className={`controls ${controls ? 'visible' : ''}`}>
         {/* <button
           onClick={async () => {
             await ensureLocalMedia();
@@ -277,15 +278,12 @@ export default function App() {
           Start / Find
         </button> */}
 
-        <button className="secondary" onClick={next} disabled={!socketReady}>
-          Next
+        <button className="kt-btn" onClick={next} disabled={!socketReady}>
+          🎲
         </button>
 
-        <button
-          className="secondary"
-          onClick={() => setRemoteFit((v) => (v === 'cover' ? 'contain' : 'cover'))}
-        >
-          {remoteFit === 'cover' ? 'Уместить' : 'Заполнить'}
+        <button className="kt-btn" onClick={() => setRemoteFit((v) => (v === 'cover' ? 'contain' : 'cover'))}>
+          🔍
         </button>
 
         {/* опционально: кнопка включить звук */}
