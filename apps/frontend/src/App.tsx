@@ -1,0 +1,240 @@
+import { useEffect, useRef, useState } from 'react';
+import { io, Socket } from 'socket.io-client';
+import { createPeerConnection, Role } from './webrtc';
+
+type MatchFound = { peerId: string; role: Role };
+
+type SignalPayload =
+  | { type: 'offer'; sdp: RTCSessionDescriptionInit }
+  | { type: 'answer'; sdp: RTCSessionDescriptionInit }
+  | { type: 'ice'; candidate: RTCIceCandidateInit }
+  | { type: 'hangup' };
+
+// const BACKEND_URL = 'http://localhost:3000';
+
+export default function App() {
+  const [status, setStatus] = useState<'idle' | 'waiting' | 'in_call'>('idle');
+  const [socketId, setSocketId] = useState<string>('');
+  const [peerId, setPeerId] = useState<string>('');
+  const [role, setRole] = useState<Role>('caller');
+  const [socketReady, setSocketReady] = useState(false);
+
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  const socketRef = useRef<Socket | null>(null);
+
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+
+  const peerIdRef = useRef<string>('');
+  useEffect(() => {
+    peerIdRef.current = peerId;
+  }, [peerId]);
+
+  async function ensureLocalMedia() {
+    if (localStreamRef.current) return localStreamRef.current;
+
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    localStreamRef.current = stream;
+    if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+    return stream;
+  }
+
+  function cleanupPeer() {
+    try {
+      pcRef.current?.close();
+    } catch {}
+    pcRef.current = null;
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    setPeerId('');
+    setStatus('idle');
+  }
+
+  async function createPC() {
+    const s = socketRef.current;
+    if (!s) throw new Error('socket not ready');
+
+    const pc = createPeerConnection((remoteStream) => {
+      if (remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = remoteStream;
+        // На всякий — иногда autoplay тупит
+        remoteVideoRef.current.play().catch(() => {});
+      }
+    });
+
+    // Логи — чтобы видеть, что реально происходит
+    pc.onconnectionstatechange = () => console.log('pc.connectionState', pc.connectionState);
+    pc.oniceconnectionstatechange = () => console.log('pc.iceConnectionState', pc.iceConnectionState);
+    pc.onicegatheringstatechange = () => console.log('pc.iceGatheringState', pc.iceGatheringState);
+
+    pc.onicecandidate = (ev) => {
+      const to = peerIdRef.current; // ВАЖНО: ref, не state
+      if (ev.candidate && to) {
+        s.emit('signal', {
+          to,
+          payload: { type: 'ice', candidate: ev.candidate.toJSON() },
+        });
+      }
+    };
+
+    const stream = await ensureLocalMedia();
+    stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+
+    pcRef.current = pc;
+    return pc;
+  }
+
+  async function handleMatch({ peerId, role }: MatchFound) {
+    console.log('match:found', peerId, role);
+    setPeerId(peerId);
+    setRole(role);
+    setStatus('in_call');
+
+    const pc = await createPC();
+
+    if (role === 'caller') {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socketRef.current?.emit('signal', { to: peerId, payload: { type: 'offer', sdp: offer } });
+    }
+  }
+
+  async function handleSignal(from: string, payload: SignalPayload) {
+    // режем мусор
+    if (from !== peerIdRef.current) return;
+
+    console.log('signal', payload.type);
+
+    const pc = pcRef.current ?? (await createPC());
+
+    if (payload.type === 'offer') {
+      await pc.setRemoteDescription(payload.sdp);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      socketRef.current?.emit('signal', { to: from, payload: { type: 'answer', sdp: answer } });
+      return;
+    }
+
+    if (payload.type === 'answer') {
+      await pc.setRemoteDescription(payload.sdp);
+      return;
+    }
+
+    if (payload.type === 'ice') {
+      try {
+        await pc.addIceCandidate(payload.candidate);
+      } catch (e) {
+        // для MVP ок, но дальше сделаем очередь ICE
+        console.log('addIceCandidate failed', e);
+      }
+      return;
+    }
+
+    if (payload.type === 'hangup') {
+      cleanupPeer();
+    }
+  }
+
+  async function join() {
+    const s = socketRef.current;
+    console.log('join click; connected?', s?.connected, 'id=', s?.id);
+
+    if (!s) return;
+
+    if (!s.connected) {
+      await new Promise<void>((resolve) => s.once('connect', () => resolve()));
+    }
+
+    s.emit('join');
+  }
+
+  function next() {
+    cleanupPeer();
+    socketRef.current?.emit('next');
+  }
+
+  // ✅ Создаём socket ТОЛЬКО в useEffect
+  useEffect(() => {
+    const BACKEND_URL = window.location.origin;
+    const s = io(BACKEND_URL, {
+      autoConnect: true,
+      transports: ['websocket'],
+    });
+
+    socketRef.current = s;
+
+    s.on('connect', () => {
+      setSocketReady(true);
+      console.log('[socket] connected', s.id);
+    });
+
+    s.on('disconnect', () => {
+      setSocketReady(false);
+      console.log('[socket] disconnected');
+    });
+
+    s.on('connect_error', (e) => {
+      console.log('[socket] connect_error', e?.message || e);
+    });
+
+    s.on('ready', (data: { socketId: string }) => setSocketId(data.socketId));
+    s.on('match:waiting', () => setStatus('waiting'));
+    s.on('match:found', (data: MatchFound) => void handleMatch(data));
+    s.on('signal', (data: { from: string; payload: SignalPayload }) => void handleSignal(data.from, data.payload));
+    s.on('peer:ended', () => cleanupPeer());
+
+    return () => {
+      s.removeAllListeners();
+      s.disconnect();
+      socketRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="container">
+      <h2>🎲 Chat Roulette</h2>
+
+      <div className="row" style={{ marginBottom: 12 }}>
+        <span className="badge">socket: {socketId || '...'}</span>
+        <span className="badge">status: {status}</span>
+        {!socketReady && <span className="badge">connecting…</span>}
+        {peerId && <span className="badge">peer: {peerId}</span>}
+        {peerId && <span className="badge">role: {role}</span>}
+      </div>
+
+      <div className="row" style={{ marginBottom: 12 }}>
+        <button
+          onClick={async () => {
+            await ensureLocalMedia();
+            await join();
+          }}
+          disabled={!socketReady}
+        >
+          Start / Find
+        </button>
+
+        <button className="secondary" onClick={next} disabled={!socketReady}>
+          Next
+        </button>
+
+        <small>
+          Если «connecting…» висит вечно — значит бэк не поднят или порт не тот.
+        </small>
+      </div>
+
+      <div className="grid">
+        <div className="card">
+          <h3>Local</h3>
+          <video ref={localVideoRef} autoPlay playsInline muted />
+        </div>
+        <div className="card">
+          <h3>Remote</h3>
+          {/* для теста пусть будет muted, звук включим кнопкой позже */}
+          <video ref={remoteVideoRef} autoPlay playsInline />
+        </div>
+      </div>
+    </div>
+  );
+}
