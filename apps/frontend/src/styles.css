@@ -5,44 +5,132 @@ body {
   background: #0b0b0f;
   color: #fff;
 }
-.container {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 16px;
-}
-.grid {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: 1fr 1fr;
-}
-.card {
-  background: #151522;
-  border: 1px solid #24243a;
-  border-radius: 12px;
-  padding: 12px;
-}
-video {
-  width: 100%;
-  height: 360px;
+
+/* --- NEW: full-screen call layout --- */
+.stage {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
   background: #000;
-  border-radius: 10px;
+  overflow: hidden;
 }
-.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+
+/* Remote video full screen */
+.remoteVideo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+
+.remoteVideo.cover { object-fit: cover; }
+.remoteVideo.contain { object-fit: contain; background: #000; }
+
+/* Local PiP */
+.localPip {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+
+  /* размеры по умолчанию (горизонтально) */
+  width: min(28vw, 320px);
+  height: min(28vh, 180px);
+
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.12);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.55);
+  background: rgba(20,20,30,0.85);
+  backdrop-filter: blur(8px);
+}
+
+.localPip.portrait {
+  /* если камера вертикальная — делаем выше, уже */
+  width: min(22vw, 220px);
+  height: min(38vh, 360px);
+}
+
+.localPip video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Top bar overlay */
+.topBar {
+  position: absolute;
+  left: 32px;
+  right: 32px;
+  top: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none; /* so clicks pass through */
+}
+
+.badges {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  pointer-events: auto;
+}
+
+.badge {
+  display: inline-block;
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: rgba(20, 20, 34, 0.75);
+  border: 1px solid rgba(255,255,255,0.10);
+  font-size: 12px;
+  backdrop-filter: blur(8px);
+}
+
+/* Status dot */
+.statusDot {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid rgba(255,255,255,0.18);
+  box-shadow: 0 6px 16px rgba(0,0,0,0.45);
+  pointer-events: auto;
+}
+
+/* colors */
+.dotIdle { background: #ff3b30; }     /* red */
+.dotWaiting { background: #ffcc00; }  /* yellow */
+.dotInCall { background: #34c759; }   /* green */
+
+/* Controls bottom-left */
+.controls {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  pointer-events: auto;
+}
+
 button {
   background: #2b6cff;
   border: 0;
   color: #fff;
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: 12px;
   cursor: pointer;
 }
-button.secondary { background: #2a2a3f; }
-.badge {
-  display: inline-block;
-  padding: 6px 10px;
-  border-radius: 999px;
-  background: #2a2a3f;
-  border: 1px solid #3a3a5a;
-  font-size: 12px;
+
+button.secondary { background: rgba(255,255,255,0.12); }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.logo {
+  /* background: url('./logo.svg'); */
+  width: 200px;
+  height: 120px;
+  filter: invert(1);
+  margin: -32px -48px;
+  /* backdrop-filter: invert(1); */
 }
-small { opacity: 0.8; }

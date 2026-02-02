@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { createPeerConnection, Role } from './webrtc';
 
+import LogoSvg from './logo.svg?react';
+
 type MatchFound = { peerId: string; role: Role };
 
 type SignalPayload =
@@ -32,12 +34,39 @@ export default function App() {
     peerIdRef.current = peerId;
   }, [peerId]);
 
+  const autoMatchRef = useRef(true);
+  const joiningRef = useRef(false);
+
+  async function safeJoin() {
+    if (!socketRef.current) return;
+    if (joiningRef.current) return;
+    joiningRef.current = true;
+    try {
+      await ensureLocalMedia();
+      await join();
+    } finally {
+      // небольшой debounce, чтобы не заспамить сервер
+      setTimeout(() => { joiningRef.current = false; }, 500);
+    }
+  }
+
   async function ensureLocalMedia() {
     if (localStreamRef.current) return localStreamRef.current;
 
     const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
     localStreamRef.current = stream;
     if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = stream;
+
+      localVideoRef.current.onloadedmetadata = () => {
+        const v = localVideoRef.current!;
+        const portrait = v.videoHeight > v.videoWidth;
+        setLocalPortrait(portrait);
+      };
+    }
+
     return stream;
   }
 
@@ -48,7 +77,7 @@ export default function App() {
     pcRef.current = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
     setPeerId('');
-    setStatus('idle');
+    setStatus('waiting');
   }
 
   async function createPC() {
@@ -150,9 +179,12 @@ export default function App() {
   }
 
   function next() {
-    cleanupPeer();
-    socketRef.current?.emit('next');
+    // cleanupPeer();
+    setDate(Date.now());
+    // socketRef.current?.emit('next');
   }
+
+  const [date, setDate] = useState(Date.now());
 
   // ✅ Создаём socket ТОЛЬКО в useEffect
   useEffect(() => {
@@ -167,6 +199,10 @@ export default function App() {
     s.on('connect', () => {
       setSocketReady(true);
       console.log('[socket] connected', s.id);
+
+      if (autoMatchRef.current) {
+        safeJoin();
+      }
     });
 
     s.on('disconnect', () => {
@@ -182,7 +218,13 @@ export default function App() {
     s.on('match:waiting', () => setStatus('waiting'));
     s.on('match:found', (data: MatchFound) => void handleMatch(data));
     s.on('signal', (data: { from: string; payload: SignalPayload }) => void handleSignal(data.from, data.payload));
-    s.on('peer:ended', () => cleanupPeer());
+    s.on('peer:ended', () => {
+      cleanupPeer()
+
+      if (autoMatchRef.current) {
+        safeJoin();
+      }
+    });
 
     return () => {
       s.removeAllListeners();
@@ -190,22 +232,42 @@ export default function App() {
       socketRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [date]);
+
+  const [localPortrait, setLocalPortrait] = useState(false);
+  const [remoteFit, setRemoteFit] = useState<'cover' | 'contain'>('cover');
+
+  const dotClass =
+    status === 'in_call'
+      ? 'dotInCall'
+      : status === 'waiting'
+        ? 'dotWaiting'
+        : 'dotIdle';
 
   return (
-    <div className="container">
-      <h2>🎲 Chat Roulette</h2>
-
-      <div className="row" style={{ marginBottom: 12 }}>
-        <span className="badge">socket: {socketId || '...'}</span>
-        <span className="badge">status: {status}</span>
-        {!socketReady && <span className="badge">connecting…</span>}
-        {peerId && <span className="badge">peer: {peerId}</span>}
-        {peerId && <span className="badge">role: {role}</span>}
+    <div className="stage">
+      <video ref={remoteVideoRef} className={`remoteVideo ${remoteFit}`} autoPlay playsInline />
+      
+      <div className={`localPip ${localPortrait ? 'portrait' : ''}`}>
+        <video ref={localVideoRef} autoPlay playsInline muted />
       </div>
 
-      <div className="row" style={{ marginBottom: 12 }}>
-        <button
+      <div className="topBar">
+        {/* <div className="badges">
+          <span className="badge">socket: {socketId || '...'}</span>
+          {peerId && <span className="badge">peer: {peerId}</span>}
+          {peerId && <span className="badge">role: {role}</span>}
+          {!socketReady && <span className="badge">connecting…</span>}
+        </div> */}
+        <LogoSvg className='logo' />
+
+        <div className={`statusDot ${dotClass}`} title={status} />
+      </div>
+
+      
+
+      <div className="controls">
+        {/* <button
           onClick={async () => {
             await ensureLocalMedia();
             await join();
@@ -213,27 +275,31 @@ export default function App() {
           disabled={!socketReady}
         >
           Start / Find
-        </button>
+        </button> */}
 
         <button className="secondary" onClick={next} disabled={!socketReady}>
           Next
         </button>
 
-        <small>
-          Если «connecting…» висит вечно — значит бэк не поднят или порт не тот.
-        </small>
-      </div>
+        <button
+          className="secondary"
+          onClick={() => setRemoteFit((v) => (v === 'cover' ? 'contain' : 'cover'))}
+        >
+          {remoteFit === 'cover' ? 'Уместить' : 'Заполнить'}
+        </button>
 
-      <div className="grid">
-        <div className="card">
-          <h3>Local</h3>
-          <video ref={localVideoRef} autoPlay playsInline muted />
-        </div>
-        <div className="card">
-          <h3>Remote</h3>
-          {/* для теста пусть будет muted, звук включим кнопкой позже */}
-          <video ref={remoteVideoRef} autoPlay playsInline />
-        </div>
+        {/* опционально: кнопка включить звук */}
+        {/* <button
+          className="secondary"
+          onClick={() => {
+            const v = remoteVideoRef.current;
+            if (!v) return;
+            v.muted = false;
+            v.play().catch(() => {});
+          }}
+        >
+          🔊 Sound
+        </button> */}
       </div>
     </div>
   );
