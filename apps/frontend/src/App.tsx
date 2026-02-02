@@ -189,7 +189,7 @@ export default function App() {
   // ✅ Создаём socket ТОЛЬКО в useEffect
   useEffect(() => {
     const BACKEND_URL = window.location.origin;
-    const s = io(BACKEND_URL , {
+    const s = io(BACKEND_URL, {
       autoConnect: true,
       transports: ['websocket'],
     });
