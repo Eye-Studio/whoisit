@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-push:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
     steps:
@@ -41,7 +41,7 @@ jobs:
           docker push ghcr.io/${{ secrets.GHCR_OWNER }}/${{ secrets.GHCR_REPO }}-frontend:${{ steps.meta.outputs.tag }}
 
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: [build-push]
     steps:
       - uses: actions/checkout@v4
