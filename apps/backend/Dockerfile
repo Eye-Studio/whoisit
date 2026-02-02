@@ -25,8 +25,15 @@ COPY apps/backend/package.json apps/backend/package.json
 # ставим зависимости так, чтобы node_modules был в /app
 RUN pnpm install --prod --frozen-lockfile
 
-COPY --from=build /app/apps/backend/dist ./dist
-COPY apps/backend/prisma ./prisma
+# COPY --from=build /app/apps/backend/dist ./dist
+# COPY apps/backend/prisma ./prisma
+
+# CMD ["node", "dist/main.js"]
+
+COPY --from=build /app/apps/backend/dist ./apps/backend/dist
+COPY apps/backend/prisma ./apps/backend/prisma
+
+WORKDIR /app/apps/backend
 
 EXPOSE 3000
 CMD ["node", "dist/main.js"]
