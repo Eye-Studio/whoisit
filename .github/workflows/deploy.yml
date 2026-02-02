@@ -127,17 +127,25 @@ jobs:
             {$APP_DOMAIN} {
               encode gzip
 
-              handle_path /api/* {
-                reverse_proxy backend:3000
+              @socketio {
+                path /socket.io/*
+              }
+              reverse_proxy @socketio backend:3000 {
+                transport http {
+                  versions 1.1
+                }
               }
 
-              handle_path /socket.io/* {
-                reverse_proxy backend:3000
+              @api {
+                path /api/*
+              }
+              reverse_proxy @api backend:3000 {
+                transport http {
+                  versions 1.1
+                }
               }
 
-              handle {
-                reverse_proxy frontend:80
-              }
+              reverse_proxy frontend:80
             }
             EOF
 
