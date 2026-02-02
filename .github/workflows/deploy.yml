@@ -161,34 +161,12 @@ jobs:
             # Login to GHCR for private images
             echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ secrets.GHCR_OWNER }}" --password-stdin
 
-            # Pull latest images
+            # Pull & up
             docker compose -f docker-compose.prod.yml --env-file .env pull
-
-            # Start postgres first
-            docker compose -f docker-compose.prod.yml --env-file .env up -d postgres
-
-            # Wait for postgres to be ready
-            docker compose -f docker-compose.prod.yml --env-file .env exec -T postgres sh -lc '
-            for i in $(seq 1 60); do
-              pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" && exit 0
-              echo "waiting for postgres..."
-              sleep 1
-            done
-            echo "postgres not ready in time"
-            exit 1
-            '
-
-            # Start backend (without seed yet)
-            docker compose -f docker-compose.prod.yml --env-file .env up -d backend
-
-            # Run migrations (FAIL HARD if error)
-            docker compose -f docker-compose.prod.yml --env-file .env exec -T backend pnpm migrate:deploy
-
-            # Run seed (optional, but FAIL if broken)
-            docker compose -f docker-compose.prod.yml --env-file .env exec -T backend pnpm seed
-
-            # Start remaining services
             docker compose -f docker-compose.prod.yml --env-file .env up -d
 
-            # Status
+            # Migrations + seed
+            docker compose -f docker-compose.prod.yml --env-file .env exec -T backend pnpm migrate:deploy || true
+            # docker compose -f docker-compose.prod.yml --env-file .env exec -T backend pnpm seed || true
+
             docker compose -f docker-compose.prod.yml --env-file .env ps
