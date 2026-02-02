@@ -103,6 +103,8 @@ jobs:
 
               caddy:
                 image: caddy:2-alpine
+                environment:
+                  APP_DOMAIN: ${APP_DOMAIN}
                 ports:
                   - "80:80"
                   - "443:443"
