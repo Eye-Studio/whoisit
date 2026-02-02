@@ -1,4 +1,4 @@
-FROM node:20-alpine AS build
+FROM node:20-bookworm-slim AS build
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -9,27 +9,25 @@ RUN pnpm -C apps/backend install --frozen-lockfile
 
 COPY apps/backend apps/backend
 
-# ✅ prisma client generate (build env)
+# prisma generate в build
 RUN pnpm -C apps/backend prisma:gen
-
 RUN pnpm -C apps/backend build
 
-FROM node:20-alpine AS runner
+FROM node:20-bookworm-slim AS runner
 ENV NODE_ENV=production
 
+WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@9.15.4 --activate
 
-WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/backend/package.json apps/backend/package.json
 
 RUN pnpm -C apps/backend install --prod --frozen-lockfile
 
-# ✅ prisma client generate (runtime env)
+# prisma schema + generate в runtime (в том же окружении)
 COPY apps/backend/prisma ./apps/backend/prisma
 RUN pnpm -C apps/backend prisma:gen
 
-# dist рядом с node_modules
 COPY --from=build /app/apps/backend/dist ./apps/backend/dist
 
 WORKDIR /app/apps/backend
