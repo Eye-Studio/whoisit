@@ -19,12 +19,12 @@ ENV NODE_ENV=production
 
 RUN corepack enable && corepack prepare pnpm@9.15.4 --activate
 
-# install ONLY production deps (guaranteed)
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/backend/package.json apps/backend/package.json
-RUN pnpm -C apps/backend install --prod --frozen-lockfile
 
-# copy built output + prisma
+# ставим зависимости так, чтобы node_modules был в /app
+RUN pnpm install --prod --frozen-lockfile
+
 COPY --from=build /app/apps/backend/dist ./dist
 COPY apps/backend/prisma ./prisma
 
