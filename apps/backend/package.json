@@ -4,9 +4,6 @@
   "scripts": {
     "dev": "nest start --watch",
     "build": "nest build",
-    "bundle": "node ./scripts/bundle.mjs",
-    "build:prod": "pnpm build && pnpm bundle",
-    "start:prod": "node dist/bundle.cjs",
     "start": "node dist/main.js",
     "prisma:gen": "prisma generate",
     "prisma:push": "prisma db push",
