@@ -58,7 +58,7 @@ body {
 
 .localPip.portrait {
   /* если камера вертикальная — делаем выше, уже */
-  width: min(22vw, 220px);
+  width: min(24vw, 220px);
   height: min(24vh, 360px);
 }
 
