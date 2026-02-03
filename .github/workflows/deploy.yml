@@ -85,6 +85,24 @@ jobs:
             cat > docker-compose.prod.yml << 'EOF'
             version: "3.9"
             services:
+              coturn:
+                image: coturn/coturn:4.6
+                container_name: coturn
+                restart: unless-stopped
+                network_mode: "host"
+                command: >
+                  -n
+                  --log-file=stdout
+                  --min-port=${TURN_MIN_PORT:-49152}
+                  --max-port=${TURN_MAX_PORT:-65535}
+                  --listening-port=${TURN_PORT:-3478}
+                  --fingerprint
+                  --realm=${APP_DOMAIN}
+                  --server-name=${TURN_SERVER_NAME}
+                  --user=${TURN_USERNAME}:${TURN_PASSWORD}
+                  --lt-cred-mech
+                  --no-cli
+                  
               postgres:
                 image: postgres:16
                 environment:
