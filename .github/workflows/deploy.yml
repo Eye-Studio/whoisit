@@ -71,6 +71,14 @@ jobs:
             POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }}
 
             DATABASE_URL=${{ secrets.DATABASE_URL }}
+
+            TURN_REALM=${{ secrets.APP_DOMAIN }}
+            TURN_SERVER_NAME=${{ secrets.TURN_SERVER_NAME }}
+            TURN_USERNAME=${{ secrets.TURN_USERNAME }}
+            TURN_PASSWORD=${{ secrets.TURN_PASSWORD }}
+            TURN_PORT=3478
+            TURN_MIN_PORT=49152
+            TURN_MAX_PORT=65535
             EOF
 
             # Ship compose and caddyfile (you can also git clone here; we inline for simplicity)
