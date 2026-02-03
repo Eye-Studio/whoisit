@@ -12,7 +12,7 @@ body {
   width: 100vw;
   height: 100vh;
   background: #000;
-  background-image: url('./bg.png');
+  background-image: url('./bg2.png');
   background-size: cover;
   background-position: center;
   background-blend-mode: luminosity;
@@ -162,7 +162,12 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   filter: invert(1);
   margin: -32px -48px;
   opacity: 0.75;
+  transition: transform 0.3s ease, opacity 0.3s ease;
   /* backdrop-filter: invert(1); */
+}
+
+.logo.full {
+  transform: translate(calc(50vw - 80px), calc(50vh - 40px)) scale(2.5);
 }
 
 .logo path {
