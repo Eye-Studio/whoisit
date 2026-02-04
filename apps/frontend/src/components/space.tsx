@@ -61,24 +61,24 @@ export const Space = () => {
         ty = Math.max(-8,  Math.min(8,  beta  / 4)); // rotateX
       }, { passive: true });
 
-      window.addEventListener("devicemotion", (e) => {
-        const beta = e.rotationRate?.beta ?? 0;
-        const gamma = e.rotationRate?.gamma ?? 0;
+      // window.addEventListener("devicemotion", (e) => {
+      //   const beta = e.rotationRate?.beta ?? 0;
+      //   const gamma = e.rotationRate?.gamma ?? 0;
 
-        tx = Math.max(-10, Math.min(10, gamma / 3)); // rotateY
-        ty = Math.max(-8,  Math.min(8,  beta  / 4)); // rotateX
-      }, { passive: true });
+      //   tx = Math.max(-10, Math.min(10, gamma / 3)); // rotateY
+      //   ty = Math.max(-8,  Math.min(8,  beta  / 4)); // rotateX
+      // }, { passive: true });
+
+      document.body.removeEventListener('click', enableMotion);
     }
 
     document.body.addEventListener("mousemove", move, { passive: true });
-    space.current.addEventListener('click', enableMotion);
-      console.log(1);
+    document.body.addEventListener('click', enableMotion);
 
     apply();
-    enableMotion();
 
     return () => {
-      space.current.removeEventListener('click', enableMotion);
+      document.body.removeEventListener('click', enableMotion);
       document.body.removeEventListener("mousemove", move);
     };
   }, []);
