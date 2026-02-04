@@ -11,11 +11,10 @@ export const Space = () => {
 
   function apply(){
     // ограничим, чтоб не укачивало
-    cx += (tx - cx) * 0.08;
-    cy += (ty - cy) * 0.08;
+    // console.log(tx, ty)
 
     // вращаем сцену
-    layer.current.style.transform = `rotateX(${cy}deg) rotateY(${cx}deg)`;
+    layer.current.style.transform = `rotateX(${ty}deg) rotateY(${tx}deg)`;
     requestAnimationFrame(apply);
   }
 
@@ -57,8 +56,8 @@ export const Space = () => {
         const beta = e.beta ?? 0;
         const gamma = e.gamma ?? 0;
 
-        tx = Math.max(-10, Math.min(10, gamma / 3)); // rotateY
-        ty = Math.max(-8,  Math.min(8,  beta  / 4)); // rotateX
+        tx = Math.max(-24, Math.min(24, gamma / 3)); // rotateY
+        ty = Math.max(-16,  Math.min(16,  beta  / 4)); // rotateX
       }, { passive: true });
 
       // window.addEventListener("devicemotion", (e) => {
