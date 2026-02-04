@@ -247,8 +247,6 @@ export default function App() {
   // Чтобы понимать, был ли автосвитч уже сделан
   const autoSwitchedRef = useRef(false);
 
-  const outputsRef = useRef<MediaDeviceInfo[]>([]);
-
   async function applySink(deviceId: string) {
     const el = remoteVideoRef.current; // можно и video, audio часть тоже туда
     if (!el) return;
@@ -273,24 +271,24 @@ export default function App() {
   }, [status]);
 
   useEffect(() => {
-    const el = remoteVideoRef.current; // можно и video, audio часть тоже туда
-    if (!el) return;
+    mediaContext?.setOnVideoTrackChanged?.((newTrack) => {
+      const pc = pcRef.current;
+      if (!pc) return;
+      const sender = pc.getSenders().find(s => s.track?.kind === 'video');
+      sender?.replaceTrack(newTrack);
+    });
 
-    // setSinkId не везде существует
-    const anyEl = el as any;
-    if (typeof anyEl.setSinkId !== 'function') {
-      return;
-    }
-    const deviceId = mediaContext?.outputs.find(i => i.groupId === mediaContext.currentMic.groupId)?.deviceId || 'default';
+    mediaContext?.setOnAudioTrackChanged?.((newTrack) => {
+      const pc = pcRef.current;
+      if (!pc) return;
 
-    setSinkId(deviceId);
-
-    if (anyEl.sinkId === deviceId) {
-      return;
-    }
-
-    anyEl.setSinkId(deviceId);
-  }, [mediaContext?.currentMic, mediaContext?.outputs]);
+      const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+      if (sender) {
+        sender.replaceTrack(newTrack);
+        // console.log('[audio] sender replaced:', newTrack.label);
+      }
+    });
+  }, [mediaContext]);
 
   const [showSelfVideo, setShowSelfVideo] = useState(true);
 
@@ -400,7 +398,10 @@ export default function App() {
                   </a>
                 )}
                 onChange={v => {
-                  v && mediaContext.setMic(mediaContext.mics.find(i => i.groupId === v.groupId)!.deviceId);
+                  if (!v) return;
+                  console.log(v, mediaContext.mics.find(i => i.groupId === v.groupId));
+                  mediaContext.setMic(mediaContext.mics.find(i => i.groupId === v.groupId)!.deviceId);
+                  applySink(v.deviceId);
                 }}
               >
                 ...

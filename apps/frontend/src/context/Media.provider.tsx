@@ -48,6 +48,8 @@ type MediaApi = MediaState & {
   getVideoTrack: () => MediaStreamTrack | null;
 
   switchVideoDevice: (deviceId: string) => Promise<void>;
+  setOnVideoTrackChanged: (cb: ((t: MediaStreamTrack) => void) | null) => void;
+  setOnAudioTrackChanged: (cb: ((t: MediaStreamTrack) => void) | null) => void;
 };
 
 export const MediaContext = createContext<MediaApi | null>(null);
@@ -106,6 +108,18 @@ export function MediaProvider({ children }: { children: React.ReactNode }) {
   const outputsRef = useRef<MediaDeviceInfo[]>([]);
   const micsRawRef = useRef<MediaDeviceInfo[]>([]);
   const autoMicSwitchLockRef = useRef(false);
+
+  const onVideoTrackChangedRef = useRef<((t: MediaStreamTrack) => void) | null>(null);
+
+  const setOnVideoTrackChanged = (cb: ((t: MediaStreamTrack) => void) | null) => {
+    onVideoTrackChangedRef.current = cb;
+  };
+
+  const onAudioTrackChangedRef = useRef<((t: MediaStreamTrack) => void) | null>(null);
+
+  const setOnAudioTrackChanged = (cb: ((t: MediaStreamTrack) => void) | null) => {
+    onAudioTrackChangedRef.current = cb;
+  }
 
   const attachToMyVideo = useCallback(() => {
     const v = myVideoRef.current;
@@ -175,6 +189,7 @@ export function MediaProvider({ children }: { children: React.ReactNode }) {
 
       const newAudioTrack = micStream.getAudioTracks()[0];
       if (!newAudioTrack) return;
+      onAudioTrackChangedRef.current?.(newAudioTrack);
 
       const s = streamRef.current;
       if (s) {
@@ -313,7 +328,10 @@ export function MediaProvider({ children }: { children: React.ReactNode }) {
         video: { deviceId: { exact: deviceId } },
         audio: false,
       });
+
       const newTrack = newStream.getVideoTracks()[0];
+      onVideoTrackChangedRef.current?.(newTrack);
+
       if (!newTrack) return;
 
       const s = streamRef.current;
@@ -448,7 +466,9 @@ export function MediaProvider({ children }: { children: React.ReactNode }) {
       getAudioTrack,
       getVideoTrack,
 
-      switchVideoDevice
+      switchVideoDevice,
+      setOnVideoTrackChanged,
+      setOnAudioTrackChanged
     }),
     [
       started,
@@ -470,6 +490,8 @@ export function MediaProvider({ children }: { children: React.ReactNode }) {
       getAudioTrack,
       getVideoTrack,
       switchVideoDevice,
+      onVideoTrackChangedRef,
+      setOnAudioTrackChanged
     ],
   );
 

@@ -36,19 +36,28 @@ body {
   position: absolute;
   z-index: 1;
   pointer-events: none;
-  opacity: 0;
+  opacity: 1;
   border-radius: 24px;
   display: flex;
   flex-direction: column;
   bottom: 100%;
-  transform: translate(-50% 100%) scale(0);
-  transition: transform 0.3s ease, opacity 0.3s ease;
+  left: 50%;
+  transform: translateX(-50%);
+
+  /* Не вылезаем за экран и можем сжиматься */
+  width: max-content;
+  max-width: min(360px, calc(100vw - 16px));
+
+  translate: -50% 100%;
+  scale: 0;
+  transition: scale 0.3s ease, opacity 0.3s ease, translate 0.3s ease;
 }
 
 .popup.visible {
   opacity: 1;
   pointer-events: all;
-  transform: scale(1);
+  translate: none;
+  scale: 1;
 }
 
 a {
