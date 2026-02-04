@@ -10,7 +10,8 @@ body {
 .stage {
   position: relative;
   width: 100vw;
-  height: 100vh;
+  inset: 0;
+  height: 100dvh;
   background: #000;
   overflow: hidden;
 }

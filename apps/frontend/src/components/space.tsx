@@ -36,15 +36,30 @@ export const Space = () => {
     }
 
     // iOS требует разрешение по клику
-    async function enableMotion(){
-      if (typeof (DeviceOrientationEvent as any)?.requestPermission === "function") {
-        const res = await (DeviceOrientationEvent as any).requestPermission();
-        if (res !== "granted") return;
-      }
+    async function enableMotion() {
+      const ask = async (Ctor: any) => {
+        if (typeof Ctor?.requestPermission === "function") {
+          return await Ctor.requestPermission();
+        }
+        return "granted";
+      };
+
+      const o = await ask(DeviceOrientationEvent as any);
+      const m = await ask(DeviceMotionEvent as any);
+
+      console.log("orientation:", o, "motion:", m);
+
       window.addEventListener("deviceorientation", (e) => {
-        // beta: наклон вперёд/назад, gamma: влево/вправо
         const beta = e.beta ?? 0;
         const gamma = e.gamma ?? 0;
+
+        tx = Math.max(-10, Math.min(10, gamma / 3)); // rotateY
+        ty = Math.max(-8,  Math.min(8,  beta  / 4)); // rotateX
+      }, { passive: true });
+
+      window.addEventListener("devicemotion", (e) => {
+        const beta = e.rotationRate?.beta ?? 0;
+        const gamma = e.rotationRate?.gamma ?? 0;
 
         tx = Math.max(-10, Math.min(10, gamma / 3)); // rotateY
         ty = Math.max(-8,  Math.min(8,  beta  / 4)); // rotateX
