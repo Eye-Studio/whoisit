@@ -1,8 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { FC, HTMLAttributes, PropsWithChildren, useContext, useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { createPeerConnection, Role } from './webrtc';
 
 import LogoSvg from './logo.svg?react';
+import { MediaContext } from './context/Media.provider';
+
+import Camera from './assets/camera-svgrepo-com.svg?react';
+import CameraOff from './assets/camera-slash-svgrepo-com.svg?react';
+import Mic from './assets/mic-svgrepo-com.svg?react';
+import MicOff from './assets/mic-off-svgrepo-com.svg?react';
+import Headphones from './assets/headphones-svgrepo-com.svg?react';
+import Sound from './assets/sound-loud-filled-svgrepo-com.svg?react';
+import SoundOff from './assets/sound-off-filled-svgrepo-com.svg?react';
+import Play from './assets/play-svgrepo-com.svg?react';
+import Stop from './assets/stop-svgrepo-com.svg?react';
 
 type MatchFound = { peerId: string; role: Role };
 
@@ -15,21 +26,19 @@ type SignalPayload =
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || window.location.origin;
 
 export default function App() {
+  const mediaContext = useContext(MediaContext);
+
   const [status, setStatus] = useState<'idle' | 'waiting' | 'in_call'>('idle');
   const [socketId, setSocketId] = useState<string>('');
   const [peerId, setPeerId] = useState<string>('');
   const [role, setRole] = useState<Role>('caller');
   const [socketReady, setSocketReady] = useState(false);
 
-  const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
-
   const socketRef = useRef<Socket | null>(null);
-
   const pcRef = useRef<RTCPeerConnection | null>(null);
-  const localStreamRef = useRef<MediaStream | null>(null);
-
   const peerIdRef = useRef<string>('');
+
   useEffect(() => {
     peerIdRef.current = peerId;
   }, [peerId]);
@@ -51,31 +60,20 @@ export default function App() {
   }
 
   async function ensureLocalMedia() {
-    if (localStreamRef.current) return localStreamRef.current;
+    await mediaContext?.start();
 
-    const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-    localStreamRef.current = stream;
-    if (localVideoRef.current) localVideoRef.current.srcObject = stream;
-
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = stream;
-
-      localVideoRef.current.onloadedmetadata = () => {
-        const v = localVideoRef.current!;
-        const portrait = v.videoHeight > v.videoWidth;
-        setLocalPortrait(portrait);
-      };
-    }
-
-    return stream;
+    return mediaContext?.streamRef.current!;
   }
 
   function cleanupPeer() {
     try {
       pcRef.current?.close();
     } catch {}
+
     pcRef.current = null;
+
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    
     setPeerId('');
     setStatus('waiting');
   }
@@ -93,9 +91,9 @@ export default function App() {
     });
 
     // Логи — чтобы видеть, что реально происходит
-    pc.onconnectionstatechange = () => console.log('pc.connectionState', pc.connectionState);
-    pc.oniceconnectionstatechange = () => console.log('pc.iceConnectionState', pc.iceConnectionState);
-    pc.onicegatheringstatechange = () => console.log('pc.iceGatheringState', pc.iceGatheringState);
+    // pc.onconnectionstatechange = () => console.log('pc.connectionState', pc.connectionState);
+    // pc.oniceconnectionstatechange = () => console.log('pc.iceConnectionState', pc.iceConnectionState);
+    // pc.onicegatheringstatechange = () => console.log('pc.iceGatheringState', pc.iceGatheringState);
 
     pc.onicecandidate = (ev) => {
       const to = peerIdRef.current; // ВАЖНО: ref, не state
@@ -115,7 +113,7 @@ export default function App() {
   }
 
   async function handleMatch({ peerId, role }: MatchFound) {
-    console.log('match:found', peerId, role);
+    // console.log('match:found', peerId, role);
     setPeerId(peerId);
     setRole(role);
     setStatus('in_call');
@@ -133,7 +131,7 @@ export default function App() {
     // режем мусор
     if (from !== peerIdRef.current) return;
 
-    console.log('signal', payload.type);
+    // console.log('signal', payload.type);
 
     const pc = pcRef.current ?? (await createPC());
 
@@ -155,7 +153,7 @@ export default function App() {
         await pc.addIceCandidate(payload.candidate);
       } catch (e) {
         // для MVP ок, но дальше сделаем очередь ICE
-        console.log('addIceCandidate failed', e);
+        // console.log('addIceCandidate failed', e);
       }
       return;
     }
@@ -167,7 +165,6 @@ export default function App() {
 
   async function join() {
     const s = socketRef.current;
-    console.log('join click; connected?', s?.connected, 'id=', s?.id);
 
     if (!s) return;
 
@@ -190,27 +187,28 @@ export default function App() {
   useEffect(() => {
     const s = io(BACKEND_URL, {
       autoConnect: true,
-      transports: ['websocket'],
+      // transports: ['websocket'],
+      reconnection: true,
     });
 
     socketRef.current = s;
 
     s.on('connect', () => {
       setSocketReady(true);
-      console.log('[socket] connected', s.id);
+      // console.log('[socket] connected', s.id);
 
-      if (autoMatchRef.current) {
-        safeJoin();
-      }
+      // if (autoMatchRef.current) {
+      //   safeJoin();
+      // }
     });
 
     s.on('disconnect', () => {
       setSocketReady(false);
-      console.log('[socket] disconnected');
+      // console.log('[socket] disconnected');
     });
 
     s.on('connect_error', (e) => {
-      console.log('[socket] connect_error', e?.message || e);
+      // console.log('[socket] connect_error', e?.message || e);
     });
 
     s.on('ready', (data: { socketId: string }) => setSocketId(data.socketId));
@@ -233,7 +231,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date]);
 
-  const [localPortrait, setLocalPortrait] = useState(false);
   const [remoteFit, setRemoteFit] = useState<'cover' | 'contain'>('cover');
 
   const dotClass =
@@ -245,29 +242,81 @@ export default function App() {
 
   const [controls, showControls] = useState(true);
 
+  const [sinkId, setSinkId] = useState<string>('default');
+
+  // Чтобы понимать, был ли автосвитч уже сделан
+  const autoSwitchedRef = useRef(false);
+
+  const outputsRef = useRef<MediaDeviceInfo[]>([]);
+
+  async function applySink(deviceId: string) {
+    const el = remoteVideoRef.current; // можно и video, audio часть тоже туда
+    if (!el) return;
+
+    // setSinkId не везде существует
+    const anyEl = el as any;
+    if (typeof anyEl.setSinkId !== 'function') {
+      return;
+    }
+
+    await anyEl.setSinkId(deviceId);
+    setSinkId(deviceId);
+  }
+
+  const [silence, setSilence] = useState(true);
+
+  useEffect(() => {
+    if (status === 'in_call') {
+      setSilence(!!remoteVideoRef.current?.muted);
+      return;
+    }
+  }, [status]);
+
+  useEffect(() => {
+    const el = remoteVideoRef.current; // можно и video, audio часть тоже туда
+    if (!el) return;
+
+    // setSinkId не везде существует
+    const anyEl = el as any;
+    if (typeof anyEl.setSinkId !== 'function') {
+      return;
+    }
+    const deviceId = mediaContext?.outputs.find(i => i.groupId === mediaContext.currentMic.groupId)?.deviceId || 'default';
+
+    setSinkId(deviceId);
+
+    if (anyEl.sinkId === deviceId) {
+      return;
+    }
+
+    anyEl.setSinkId(deviceId);
+  }, [mediaContext?.currentMic, mediaContext?.outputs]);
+
+  const [showSelfVideo, setShowSelfVideo] = useState(true);
+
   return (
     <div className="stage" onClick={() => showControls(val => !val)}>
       <video ref={remoteVideoRef} className={`remoteVideo ${remoteFit} ${dotClass === 'dotInCall' ? 'visible' : ''}`} autoPlay playsInline />
       
-      <div className={`localPip ${localPortrait ? 'portrait' : ''}`}>
-        <video ref={localVideoRef} autoPlay playsInline muted />
+      <div className={`localPip ${mediaContext?.portrait ? 'portrait' : ''} ${mediaContext?.started && showSelfVideo ? 'visible' : ''}`}>
+        <video ref={mediaContext?.myVideoRef} autoPlay playsInline muted />
       </div>
 
-      <div className={`topBar ${controls ? 'visible' : ''}`}>
+      <div className={`topBar`}>
         {/* <div className="badges">
           <span className="badge">socket: {socketId || '...'}</span>
           {peerId && <span className="badge">peer: {peerId}</span>}
           {peerId && <span className="badge">role: {role}</span>}
           {!socketReady && <span className="badge">connecting…</span>}
         </div> */}
-        <LogoSvg className={`logo ${dotClass !== 'dotInCall' ? 'full' : ''}`} />
+        <LogoSvg className={`logo ${controls ? 'visible' : ''} ${dotClass !== 'dotInCall' ? 'full' : ''}`} />
 
-        <div className={`statusDot ${dotClass}`} title={status} />
+        <div className={`statusDot ${controls ? 'visible' : ''} ${dotClass}`} title={status} />
       </div>
 
       
 
-      <div className={`controls ${controls ? 'visible' : ''}`}>
+      <div className={`controls ${controls ? 'visible' : ''}`} onClick={e => e.stopPropagation()}>
         {/* <button
           onClick={async () => {
             await ensureLocalMedia();
@@ -278,13 +327,96 @@ export default function App() {
           Start / Find
         </button> */}
 
-        <button className="kt-btn" onClick={next} disabled={!socketReady}>
+        {/* <button className="kt-btn" onClick={next} disabled={!socketReady}>
           🎲
-        </button>
+        </button> */}
 
-        <button className="kt-btn" onClick={() => setRemoteFit((v) => (v === 'cover' ? 'contain' : 'cover'))}>
-          🔍
-        </button>
+        {status === 'idle' && (
+          <button className="kt-btn" onClick={() => safeJoin()}>
+            <Play className="icon" />
+          </button>
+        )}
+        
+        {status !== 'idle' && (
+          <button className="kt-btn" onClick={() => {
+            mediaContext?.stop();
+            setStatus('idle');
+            setDate(Date.now());
+          }}>
+            <Stop className='icon' />
+          </button>
+        )}
+
+        {/* {status === 'in_call' && (
+          <button className="kt-btn" onClick={() => next()}>
+            ▶▶
+          </button>
+        )} */}
+
+        {mediaContext?.started && status === 'in_call' && (
+          <button className="kt-btn" onClick={() => setRemoteFit((v) => (v === 'cover' ? 'contain' : 'cover'))}>
+            ⛶
+          </button>
+        )}
+
+        {mediaContext?.started && (
+          <button className="kt-btn" onClick={() => mediaContext.setMicEnabled(!mediaContext.micEnabled)}>
+            {mediaContext.micEnabled ? <Mic className="icon" /> : <MicOff className="icon" />}
+          </button>
+        )}
+
+        {mediaContext?.started && (
+          <div className='column'>
+            {mediaContext.cameras.length > 2 && (
+              <Select
+                value={mediaContext.cameras.find(i => i.deviceId === mediaContext.currentCameraId) || mediaContext.cameras[0]}
+                values={mediaContext.cameras}
+                Item={({ item, selected, onClick }) => (
+                  <a href="#" className={`block ${selected ? 'selected' : ''}`} onClick={onClick}>
+                    {item.label}
+                  </a>
+                )}
+                onChange={v => v && mediaContext.switchVideoDevice(v.deviceId)}
+              >
+                ...
+              </Select>
+            )}
+
+            <button className="kt-btn" onClick={() => mediaContext.setCameraEnabled(!mediaContext.camEnabled)}>
+              {mediaContext.camEnabled ? <Camera className="icon" /> : <CameraOff className="icon" />}
+            </button>
+          </div>
+        )}
+
+        {mediaContext?.started && (
+          <div className='column'>
+            {mediaContext.outputs.length > 2 && (
+              <Select
+                value={mediaContext.outputs.find(i => i.deviceId === sinkId) || mediaContext.outputs[0]}
+                values={mediaContext.outputs}
+                Item={({ item, selected, onClick }) => (
+                  <a href="#" className={`block ${selected ? 'selected' : ''}`} onClick={onClick}>
+                    {item.label}
+                  </a>
+                )}
+                onChange={v => {
+                  v && mediaContext.setMic(mediaContext.mics.find(i => i.groupId === v.groupId)!.deviceId);
+                }}
+              >
+                ...
+              </Select>
+            )}
+
+            <button className="kt-btn" onClick={() => {
+              if (remoteVideoRef?.current) {
+                setSilence(!remoteVideoRef.current.muted);
+                remoteVideoRef.current.muted = !remoteVideoRef.current.muted;
+              }
+            }}>
+              {!silence ? <Sound className="icon" /> : <SoundOff className="icon" />}
+            </button>
+          </div>
+        )}
 
         {/* опционально: кнопка включить звук */}
         {/* <button
@@ -301,4 +433,45 @@ export default function App() {
       </div>
     </div>
   );
+}
+
+const Select = <T, >({ value, values, Item, onChange, children }: PropsWithChildren<{ value?: T | null, values: T[], Item: FC<{ item: T, selected?: boolean; onClick?: () => void }>, onChange: (val?: T | null) => void }>) => {
+  const [opened, setOpened] = useState(false);
+
+  return (
+    <div>
+      <ClickAwayListener onClickAway={() => setOpened(false)} className={`popup ${opened ? 'visible' : ''}`}>
+        {values.map((d, i) => (
+          <Item key={i} item={d} selected={d === value} onClick={() => { setOpened(false); onChange(d); }} />
+        ))}
+      </ClickAwayListener>
+
+      <button
+        className="selectButton"
+        onClick={() => setOpened(bool => !bool)}
+      >
+        {children}
+      </button>
+    </div>
+  );
+}
+
+const ClickAwayListener = ({ onClickAway, children, ...props }: PropsWithChildren<HTMLAttributes<HTMLDivElement> & { onClickAway: () => void }>) => {
+  const ref = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    function handleClick(event: MouseEvent) {
+      if (ref.current && !ref.current.contains(event.target as Node)) {
+        onClickAway();
+      }
+    }
+
+    document.addEventListener('mousedown', handleClick);
+
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+    };
+  }, [onClickAway]);
+
+  return <div ref={ref} {...props}>{children}</div>;
 }

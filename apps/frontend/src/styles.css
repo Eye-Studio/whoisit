@@ -31,6 +31,48 @@ body {
   background: #000;
 }
 
+.popup {
+  background-color: rgba(255, 255, 255, 0.75);
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  border-radius: 24px;
+  display: flex;
+  flex-direction: column;
+  bottom: 100%;
+  transform: translate(-50% 100%) scale(0);
+  transition: transform 0.3s ease, opacity 0.3s ease;
+}
+
+.popup.visible {
+  opacity: 1;
+  pointer-events: all;
+  transform: scale(1);
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+  outline: none !important;
+}
+
+a.block {
+  display: block;
+  padding: 8px 16px;
+  color: #333;
+  white-space: nowrap;
+  transition: background-color 0.2s ease;
+}
+
+a.block.selected {
+  background-color: rgba(0,0,0,0.1);
+}
+
+a.block:hover {
+  background-color: rgba(0,0,0,0.2);  
+}
+
 .remoteVideo.visible {
   opacity: 1;
 }
@@ -54,6 +96,15 @@ body {
   box-shadow: 0 10px 30px rgba(0,0,0,0.55);
   background: rgba(20,20,30,0.85);
   backdrop-filter: blur(8px);
+
+  transition: transform 0.3s ease, opacity 0.3s ease;
+  opacity: 0;
+  transform: translate(50%, 50%) scale(0);
+}
+
+.localPip.visible {
+  opacity: 1;
+  transform: translate(0, 0) scale(1);
 }
 
 .localPip.portrait {
@@ -78,10 +129,6 @@ body {
   justify-content: space-between;
   align-items: center;
   pointer-events: none; /* so clicks pass through */
-
-  transition: transform 0.3s ease, opacity 0.3s ease;
-  transform: translateY(-64px);
-  opacity: 0;
 }
 
 .topBar.visible {
@@ -114,6 +161,15 @@ body {
   border: 2px solid rgba(255,255,255,0.18);
   box-shadow: 0 6px 16px rgba(0,0,0,0.45);
   pointer-events: auto;
+
+  transition: transform 0.3s ease, opacity 0.3s ease;
+  transform: translateY(-64px);
+  opacity: 0;
+}
+
+.statusDot.visible {
+  transform: translateY(0);
+  opacity: 1;
 }
 
 /* colors */
@@ -129,13 +185,18 @@ body {
   display: flex;
   gap: 12px;
   width: calc(100% - 32px);
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  flex-wrap: wrap;
   pointer-events: auto;
   transition: transform 0.3s ease, opacity 0.3s ease;
   transform: translateY(64px);
   opacity: 0;
+}
+
+.column {
+  flex-direction: column;
+  display: flex;
+  align-items: center;
 }
 
 .controls.visible {
@@ -143,16 +204,22 @@ body {
   transform: translateY(0);
 }
 
-button {
-  background: #2b6cff;
-  border: 0;
-  color: #fff;
-  padding: 10px 14px;
-  border-radius: 12px;
+.selectButton {
   cursor: pointer;
+  color: #fff;
+  opacity: 0.75;
+  background: rgba(255, 255, 255, 0.0);
+  font-size: 32px;
+  border: none;
+  padding: 4px 0px;
+  transition: color 0.3s ease, opacity 0.3s ease, transform 0.3s ease;
 }
 
-button.secondary { background: rgba(255,255,255,0.12); }
+.selectButton:hover {
+  opacity: 1;
+  transform: translateY(-2px) scale(1.02);
+}
+
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .logo {
@@ -163,15 +230,27 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   margin: -32px -48px;
   opacity: 0.75;
   transition: transform 0.3s ease, opacity 0.3s ease;
-  /* backdrop-filter: invert(1); */
+  transform: translate(-32px, -16px) scale(0.5);
+}
+
+.icon {
+  width: 24px;
+  height: 24px;
+  vertical-align: middle;
+  fill: currentColor;
+}
+
+.logo.visible {
+  transform: translate(0, 0);
 }
 
 .logo.full {
-  transform: translate(calc(50vw - 80px), calc(50vh - 40px)) scale(2.5);
+  transform: translate(calc(50vw - 80px), calc(50vh - 40px)) scale(2.5) !important;
 }
 
 .logo path {
-  box-shadow: 0 0 30px rgba(0,0,0,0.5);
+  filter: drop-shadow( 0px 0px 10px rgba(255, 255, 255, 0.75))
+  /* Similar syntax to box-shadow */
 }
 
 
@@ -186,9 +265,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   background: transparent;
   cursor: pointer;
   user-select: none;
-  aspect-ratio: 1 / 1;
 
-  display: inline-flex;
   align-items: center;
   justify-content: center;
 
@@ -205,9 +282,10 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   /* Чуть "глянец" */
   position: relative;
   transition:
-    transform .12s ease,
-    box-shadow .12s ease,
-    filter .12s ease;
+    transform .3s ease,
+    box-shadow .3s ease,
+    opacity .3s ease,
+    filter .3s ease;
 }
 
 /* Hover: немного подпрыгивает */
