@@ -1,0 +1,88 @@
+import { useEffect, useMemo, useRef } from 'react';
+import './index.css';
+
+export const Space = () => {
+  const space = useRef<HTMLDivElement>(null!);
+  const layer = useRef<HTMLDivElement>(null!);
+
+  // плавность
+  let tx = 0, ty = 0;
+  let cx = 0, cy = 0;
+
+  
+
+  function apply(){
+    // ограничим, чтоб не укачивало
+    cx += (tx - cx) * 0.08;
+    cy += (ty - cy) * 0.08;
+
+    // вращаем сцену
+    layer.current.style.transform = `rotateX(${cy}deg) rotateY(${cx}deg)`;
+    requestAnimationFrame(apply);
+  }
+
+  // iOS требует разрешение по клику
+  async function enableMotion(){
+    if (typeof (DeviceOrientationEvent as any)?.requestPermission === "function") {
+      const res = await (DeviceOrientationEvent as any).requestPermission();
+      if (res !== "granted") return;
+    }
+    window.addEventListener("deviceorientation", (e) => {
+      // beta: наклон вперёд/назад, gamma: влево/вправо
+      const beta = e.beta ?? 0;
+      const gamma = e.gamma ?? 0;
+
+      tx = Math.max(-10, Math.min(10, gamma / 3)); // rotateY
+      ty = Math.max(-8,  Math.min(8,  beta  / 4)); // rotateX
+    }, { passive: true });
+  }
+
+  useEffect(() => {
+    space.current.addEventListener('click', enableMotion);
+    apply();
+
+    return () => {
+      space.current.removeEventListener('click', enableMotion);
+    };
+  }, []);
+
+  const Dots = useMemo(() => {
+    return (
+      <>
+        {new Array(200).fill(null).map((_, i) => (
+          <div
+            key={i}
+            className="space__star"
+            style={{
+              transform: `translate3D(${Math.random() * 200 - 100}vh, ${Math.random() * 200 - 100}vh, ${Math.random() * 900 - 450}px)`,
+              width: `8px`,
+              height: `8px`,
+              opacity: Math.random(),
+              filter: `blur(${Math.random() * 8}px)`,
+            }}
+          >
+            <div
+              className="space__star_inside"
+              style={{
+                animationDuration: `20s`,
+                animationDelay: `${Math.ceil(Math.random() * 20)}s`,
+              }}
+            />
+          </div>
+        ))}
+      </>
+    )
+  }, []);
+
+  return (
+    <div className="space" id="space" ref={space}>
+      <div className="space__bg" />
+
+      <div className="viewport__layer">
+        <div className="space__layer" ref={layer}>
+          {Dots}
+        </div>
+      </div>
+    </div>
+  )
+}

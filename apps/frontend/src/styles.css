@@ -12,10 +12,6 @@ body {
   width: 100vw;
   height: 100vh;
   background: #000;
-  background-image: url('./bg2.png');
-  background-size: cover;
-  background-position: center;
-  background-blend-mode: luminosity;
   overflow: hidden;
 }
 

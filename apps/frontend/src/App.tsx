@@ -14,6 +14,7 @@ import Sound from './assets/sound-loud-filled-svgrepo-com.svg?react';
 import SoundOff from './assets/sound-off-filled-svgrepo-com.svg?react';
 import Play from './assets/play-svgrepo-com.svg?react';
 import Stop from './assets/stop-svgrepo-com.svg?react';
+import { Space } from './components/space';
 
 type MatchFound = { peerId: string; role: Role };
 
@@ -294,6 +295,7 @@ export default function App() {
 
   return (
     <div className="stage" onClick={() => showControls(val => !val)}>
+      <Space />
       <video ref={remoteVideoRef} className={`remoteVideo ${remoteFit} ${dotClass === 'dotInCall' ? 'visible' : ''}`} autoPlay playsInline />
       
       <div className={`localPip ${mediaContext?.portrait ? 'portrait' : ''} ${mediaContext?.started && showSelfVideo ? 'visible' : ''}`}>
