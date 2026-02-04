@@ -17,9 +17,13 @@ body {
   -webkit-overflow-scrolling: auto;
 }
 
+#root {
+  height: 100%;
+}
+
 /* --- NEW: full-screen call layout --- */
 .stage {
-  position: relative;
+  position: fixed;
   inset: 0;
   background: #000;
   overflow: hidden;
@@ -245,7 +249,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   margin: -32px -48px;
   opacity: 0.75;
   transition: transform 0.3s ease, opacity 0.3s ease;
-  transform: translate(-32px, -16px) scale(0.5);
+  transform: translate(-32px, 16px) scale(0.5);
 }
 
 .icon {
@@ -256,7 +260,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 
 .logo.visible {
-  transform: translate(0, 0);
+  transform: translate(0, 32px);
 }
 
 .logo.full {

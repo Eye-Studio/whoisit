@@ -1,6 +1,6 @@
 .space {
-  position: relative;
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
   overflow: hidden;
   background: #0d0f12;
   transform-style: preserve-3d;
@@ -29,8 +29,7 @@
 
 /* слои частиц */
 .viewport__layer {
-  width: 100%;
-  height: 100%;
+  inset: 0;
   perspective: 300px;
 
   perspective-origin: 50% 50%;
@@ -40,9 +39,7 @@
 }
 /* слои частиц */
 .space__layer {
-  width: 100%;
-  height: 100%;
-  inset: -30%;
+  inset: 0;
   transform-style: preserve-3d;
   /* transition: transform 0.3s ease-out; */
 }
