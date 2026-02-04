@@ -11,15 +11,16 @@ html, body {
   margin: 0;
 }
 
-/* body {
+body {
   overflow: hidden;           
   overscroll-behavior: none;  
   -webkit-overflow-scrolling: auto;
-} */
+}
 
 #root {
   position: fixed;
   inset: 0;
+  height: 100dvh;
 }
 
 /* --- NEW: full-screen call layout --- */
@@ -188,7 +189,7 @@ a.block:hover {
 }
 
 .statusDot.visible {
-  transform: translateX(-16px) translateY(24px);
+  transform: translateX(-16px) translateY(48px);
   opacity: 1;
 }
 
@@ -250,7 +251,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   margin: -32px -48px;
   opacity: 0.75;
   transition: transform 0.3s ease, opacity 0.3s ease;
-  transform: translate(0px, 32px) scale(0.5);
+  transform: translate(-12px, 32px) scale(0.5);
 }
 
 .icon {
