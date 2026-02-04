@@ -37,6 +37,10 @@ export const Space = () => {
 
     // iOS требует разрешение по клику
     async function enableMotion() {
+      console.log("secure", window.isSecureContext, location.protocol);
+      console.log("DOE perm fn", typeof (DeviceOrientationEvent as any)?.requestPermission);
+      console.log("DME perm fn", typeof (DeviceMotionEvent as any)?.requestPermission);
+
       const ask = async (Ctor: any) => {
         if (typeof Ctor?.requestPermission === "function") {
           return await Ctor.requestPermission();
