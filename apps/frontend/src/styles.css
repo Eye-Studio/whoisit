@@ -11,14 +11,15 @@ html, body {
   margin: 0;
 }
 
-body {
-  overflow: hidden;            /* чтобы не было скролла страницы */
-  overscroll-behavior: none;   /* где поддерживается */
+/* body {
+  overflow: hidden;           
+  overscroll-behavior: none;  
   -webkit-overflow-scrolling: auto;
-}
+} */
 
 #root {
-  height: 100%;
+  position: fixed;
+  inset: 0;
 }
 
 /* --- NEW: full-screen call layout --- */
@@ -249,7 +250,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   margin: -32px -48px;
   opacity: 0.75;
   transition: transform 0.3s ease, opacity 0.3s ease;
-  transform: translate(-32px, 16px) scale(0.5);
+  transform: translate(0px, 32px) scale(0.5);
 }
 
 .icon {
@@ -260,7 +261,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 
 .logo.visible {
-  transform: translate(0, 32px);
+  transform: translate(0, 48px);
 }
 
 .logo.full {
