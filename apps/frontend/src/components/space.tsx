@@ -69,16 +69,16 @@ export const Space = () => {
       //   ty = Math.max(-8,  Math.min(8,  beta  / 4)); // rotateX
       // }, { passive: true });
 
-      document.body.removeEventListener('click', enableMotion);
+      document.body.removeEventListener('pointerup', enableMotion);
     }
 
     document.body.addEventListener("mousemove", move, { passive: true });
-    document.body.addEventListener('click', enableMotion);
+    document.body.addEventListener('pointerup', enableMotion);
 
     apply();
 
     return () => {
-      document.body.removeEventListener('click', enableMotion);
+      document.body.removeEventListener('pointerup', enableMotion);
       document.body.removeEventListener("mousemove", move);
     };
   }, []);
