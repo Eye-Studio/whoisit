@@ -9,8 +9,6 @@ export const Space = () => {
   let tx = 0, ty = 0;
   let cx = 0, cy = 0;
 
-  
-
   function apply(){
     // ограничим, чтоб не укачивало
     cx += (tx - cx) * 0.08;
@@ -21,28 +19,47 @@ export const Space = () => {
     requestAnimationFrame(apply);
   }
 
-  // iOS требует разрешение по клику
-  async function enableMotion(){
-    if (typeof (DeviceOrientationEvent as any)?.requestPermission === "function") {
-      const res = await (DeviceOrientationEvent as any).requestPermission();
-      if (res !== "granted") return;
-    }
-    window.addEventListener("deviceorientation", (e) => {
-      // beta: наклон вперёд/назад, gamma: влево/вправо
-      const beta = e.beta ?? 0;
-      const gamma = e.gamma ?? 0;
-
-      tx = Math.max(-10, Math.min(10, gamma / 3)); // rotateY
-      ty = Math.max(-8,  Math.min(8,  beta  / 4)); // rotateX
-    }, { passive: true });
-  }
-
   useEffect(() => {
+    const move = (e: MouseEvent) => {
+      console.log(tx, ty);
+      const cx = window.innerWidth / 2;
+      const cy = window.innerHeight / 2;
+
+      // нормализуем от -1 до 1
+      const nx = (e.clientX - cx) / cx;
+      const ny = (e.clientY - cy) / cy;
+
+      tx = nx * 18;
+      ty = -ny * 12; // инвертируем, чтобы вверх было "назад"
+
+      console.log(tx, ty);
+    }
+
+    // iOS требует разрешение по клику
+    async function enableMotion(){
+      if (typeof (DeviceOrientationEvent as any)?.requestPermission === "function") {
+        const res = await (DeviceOrientationEvent as any).requestPermission();
+        if (res !== "granted") return;
+      }
+      window.addEventListener("deviceorientation", (e) => {
+        // beta: наклон вперёд/назад, gamma: влево/вправо
+        const beta = e.beta ?? 0;
+        const gamma = e.gamma ?? 0;
+
+        tx = Math.max(-10, Math.min(10, gamma / 3)); // rotateY
+        ty = Math.max(-8,  Math.min(8,  beta  / 4)); // rotateX
+      }, { passive: true });
+    }
+
+    document.body.addEventListener("mousemove", move, { passive: true });
     space.current.addEventListener('click', enableMotion);
+      console.log(1);
+
     apply();
 
     return () => {
       space.current.removeEventListener('click', enableMotion);
+      document.body.removeEventListener("mousemove", move);
     };
   }, []);
 
@@ -58,7 +75,7 @@ export const Space = () => {
               width: `8px`,
               height: `8px`,
               opacity: Math.random(),
-              filter: `blur(${Math.random() * 8}px)`,
+              filter: `blur(${Math.random() * 6}px)`,
             }}
           >
             <div
