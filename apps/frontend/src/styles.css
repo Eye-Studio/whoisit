@@ -178,12 +178,12 @@ a.block:hover {
   pointer-events: auto;
 
   transition: transform 0.3s ease, opacity 0.3s ease;
-  transform: translateY(-64px);
+  transform: translateX(-16px) translateY(-64px);
   opacity: 0;
 }
 
 .statusDot.visible {
-  transform: translateY(0);
+  transform: translateX(-16px) translateY(24px);
   opacity: 1;
 }
 
