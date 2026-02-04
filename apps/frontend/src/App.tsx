@@ -309,7 +309,7 @@ export default function App() {
           {peerId && <span className="badge">role: {role}</span>}
           {!socketReady && <span className="badge">connecting…</span>}
         </div> */}
-        <LogoSvg className={`logo ${controls ? 'visible' : ''} ${dotClass !== 'dotInCall' ? 'full1' : ''}`} />
+        <LogoSvg className={`logo ${controls ? 'visible' : ''} ${dotClass !== 'dotInCall' ? 'full' : ''}`} />
 
         <div className={`statusDot ${controls ? 'visible' : ''} ${dotClass}`} title={status} />
       </div>
