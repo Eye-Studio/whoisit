@@ -6,12 +6,21 @@ body {
   color: #fff;
 }
 
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;            /* чтобы не было скролла страницы */
+  overscroll-behavior: none;   /* где поддерживается */
+  -webkit-overflow-scrolling: auto;
+}
+
 /* --- NEW: full-screen call layout --- */
 .stage {
   position: relative;
-  width: 100vw;
   inset: 0;
-  height: 100dvh;
   background: #000;
   overflow: hidden;
 }
@@ -264,7 +273,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 
 /* База "мультяшной" кнопки */
-.kt-btn{
+.kt-btn {
   -webkit-tap-highlight-color: transparent;
   appearance: none;
   border: 0;
@@ -277,6 +286,8 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
   padding: 12px;
   border-radius: 50%;
+  
+  color: #333;
 
   /* Пухлость */
   background: #fff;
@@ -292,6 +303,10 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
     box-shadow .3s ease,
     opacity .3s ease,
     filter .3s ease;
+}
+
+.kt-btn svg path {
+  fill: #333;
 }
 
 /* Hover: немного подпрыгивает */
