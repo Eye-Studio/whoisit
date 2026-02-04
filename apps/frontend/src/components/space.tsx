@@ -75,6 +75,7 @@ export const Space = () => {
       console.log(1);
 
     apply();
+    enableMotion();
 
     return () => {
       space.current.removeEventListener('click', enableMotion);
