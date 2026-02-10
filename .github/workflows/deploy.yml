@@ -33,16 +33,16 @@ jobs:
       - name: Build & push backend
         run: |
           docker build -f apps/backend/Dockerfile \
-            -t ghcr.io/${{ secrets.GHCR_OWNER }}/${{ secrets.GHCR_REPO }}-backend:${{ steps.meta.outputs.tag }} \
+            -t ghcr.io/${{ vars.GHCR_OWNER }}/${{ vars.GHCR_REPO }}-backend:${{ steps.meta.outputs.tag }} \
             .
-          docker push ghcr.io/${{ secrets.GHCR_OWNER }}/${{ secrets.GHCR_REPO }}-backend:${{ steps.meta.outputs.tag }}
+          docker push ghcr.io/${{ vars.GHCR_OWNER }}/${{ vars.GHCR_REPO }}-backend:${{ steps.meta.outputs.tag }}
 
       - name: Build & push frontend
         run: |
           docker build -f apps/frontend/Dockerfile \
-            -t ghcr.io/${{ secrets.GHCR_OWNER }}/${{ secrets.GHCR_REPO }}-frontend:${{ steps.meta.outputs.tag }} \
+            -t ghcr.io/${{ vars.GHCR_OWNER }}/${{ vars.GHCR_REPO }}-frontend:${{ steps.meta.outputs.tag }} \
             .
-          docker push ghcr.io/${{ secrets.GHCR_OWNER }}/${{ secrets.GHCR_REPO }}-frontend:${{ steps.meta.outputs.tag }}
+          docker push ghcr.io/${{ vars.GHCR_OWNER }}/${{ vars.GHCR_REPO }}-frontend:${{ steps.meta.outputs.tag }}
 
   deploy:
     runs-on: self-hosted
@@ -53,31 +53,31 @@ jobs:
       - name: Deploy via SSH (key)
         uses: appleboy/ssh-action@v1.0.3
         with:
-          host: ${{ secrets.SSH_HOST }}
+          host: ${{ vars.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
-          port: ${{ secrets.SSH_PORT }}
+          port: ${{ vars.SSH_PORT }}
           script: |
             set -e
-            mkdir -p "${{ secrets.SERVER_DIR }}"
-            cd "${{ secrets.SERVER_DIR }}"
+            mkdir -p "${{ vars.SERVER_DIR }}"
+            cd "${{ vars.SERVER_DIR }}"
 
             # Write .env
             cat > .env << 'EOF'
-            GHCR_OWNER=${{ secrets.GHCR_OWNER }}
-            GHCR_REPO=${{ secrets.GHCR_REPO }}
+            GHCR_OWNER=${{ vars.GHCR_OWNER }}
+            GHCR_REPO=${{ vars.GHCR_REPO }}
             IMAGE_TAG=${{ needs.build-push.outputs.tag }}
 
-            APP_DOMAIN=${{ secrets.APP_DOMAIN }}
+            APP_DOMAIN=${{ vars.APP_DOMAIN }}
 
-            POSTGRES_DB=${{ secrets.POSTGRES_DB }}
+            POSTGRES_DB=${{ vars.POSTGRES_DB }}
             POSTGRES_USER=${{ secrets.POSTGRES_USER }}
             POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }}
 
             DATABASE_URL=${{ secrets.DATABASE_URL }}
 
-            TURN_REALM=${{ secrets.APP_DOMAIN }}
-            TURN_SERVER_NAME=${{ secrets.TURN_SERVER_NAME }}
+            TURN_REALM=${{ vars.APP_DOMAIN }}
+            TURN_SERVER_NAME=${{ vars.TURN_SERVER_NAME }}
             TURN_USERNAME=${{ secrets.TURN_USERNAME }}
             TURN_PASSWORD=${{ secrets.TURN_PASSWORD }}
             TURN_PORT=3478
@@ -130,6 +130,23 @@ jobs:
               frontend:
                 image: ghcr.io/${GHCR_OWNER}/${GHCR_REPO}-frontend:${IMAGE_TAG}
                 restart: unless-stopped
+                volumes:
+                  - /var/www/pub:/usr/share/nginx/html/pub
+
+              redis:
+                image: redis:7-alpine
+                container_name: redis
+                restart: unless-stopped
+                command: ["redis-server", "--appendonly", "yes"]
+                # ports:
+                #  - "6379:6379" # если наружу не надо — убери
+                volumes:
+                  - redis_data:/data
+                healthcheck:
+                  test: ["CMD", "redis-cli", "ping"]
+                  interval: 5s
+                  timeout: 3s
+                  retries: 20
 
               caddy:
                 image: caddy:2-alpine
@@ -151,6 +168,7 @@ jobs:
               pgdata:
               caddy_data:
               caddy_config:
+              redis_data:
             EOF
 
             cat > Caddyfile << 'EOF'
@@ -189,7 +207,7 @@ jobs:
             fi
 
             # Login to GHCR for private images
-            echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ secrets.GHCR_OWNER }}" --password-stdin
+            echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ vars.GHCR_OWNER }}" --password-stdin
 
             # Pull & up
             docker compose -f docker-compose.prod.yml --env-file .env pull
