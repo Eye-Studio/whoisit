@@ -23,14 +23,14 @@ export function createPeerConnection(onRemoteStream: (s: MediaStream) => void) {
         credential: "password"
       },
       ...servers.map(i => ({ urls: `stun:${i}` })),
-      {
-        urls: [
-          "turn:freefaint.ru:3478?transport=udp",
-          "turn:freefaint.ru:3478?transport=tcp",
-        ],
-        username: "user",
-        credential: "pass2-25",
-      },
+      // {
+      //   urls: [
+      //     "turn:freefaint.ru:3478?transport=udp",
+      //     "turn:freefaint.ru:3478?transport=tcp",
+      //   ],
+      //   username: "user",
+      //   credential: "pass2-25",
+      // },
     ],
     // для теста на 5 минут можно вот так:
     // iceTransportPolicy: "relay",

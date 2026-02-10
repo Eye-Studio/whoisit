@@ -94,7 +94,7 @@ export const Space = () => {
               width: `8px`,
               height: `8px`,
               opacity: Math.random(),
-              filter: `blur(${Math.random() * 6}px)`,
+              // filter: `blur(${Math.random() * 6}px)`,
             }}
           >
             <div
