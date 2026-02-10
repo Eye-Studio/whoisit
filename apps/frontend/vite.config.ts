@@ -15,7 +15,11 @@ export default defineConfig({
       ],
       manifest: false, // потому что мы уже положили manifest.webmanifest в public
       workbox: {
-        navigateFallback: "/index.html"
+        navigateFallback: "/index.html",
+        navigateFallbackDenylist: [
+          /^\/pub\//,              // вот это ключевое
+          /\/.*\.(mp4|webm|mp3)$/i // и на всякий случай по расширениям
+        ],
       }
     })
   ],
