@@ -8,6 +8,32 @@ datasource db {
 }
 
 model User {
+  id          String         @id @default(uuid())
+  displayName String?
+  email       String?
+  avatarUrl   String?
+  accounts    OAuthAccount[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+}
+
+model OAuthAccount {
+  id             String   @id @default(uuid())
+  provider       String
+  providerUserId String
+  email          String?
+  name           String?
+  avatarUrl      String?
+  userId         String
+  user           User     @relation(fields: [userId], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+}
+
+model SocketSession {
   id        String     @id @default(uuid())
   socketId  String     @unique
   status    UserStatus @default(IDLE)

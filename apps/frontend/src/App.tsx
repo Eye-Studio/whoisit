@@ -24,7 +24,18 @@ type SignalPayload =
   | { type: 'ice'; candidate: RTCIceCandidateInit }
   | { type: 'hangup' };
 
+type AuthResultMessage = {
+  ok: boolean;
+  provider: string;
+  userId: string;
+};
+
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || window.location.origin;
+const BACKEND_ORIGIN = new URL(BACKEND_URL, window.location.origin).origin;
+type CurrentUser = {
+  id: string;
+  accounts: Array<{ provider: string }>;
+};
 
 export default function App() {
   const mediaContext = useContext(MediaContext);
@@ -244,6 +255,8 @@ export default function App() {
   const [controls, showControls] = useState(true);
 
   const [sinkId, setSinkId] = useState<string>('default');
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authUser, setAuthUser] = useState<CurrentUser | null>(null);
 
   // Чтобы понимать, был ли автосвитч уже сделан
   const autoSwitchedRef = useRef(false);
@@ -292,6 +305,77 @@ export default function App() {
   }, [mediaContext]);
 
   const [showSelfVideo, setShowSelfVideo] = useState(true);
+  const authProviders = [
+    { id: 'yandex', label: 'Yandex' },
+    { id: 'google', label: 'Google' },
+    { id: 'vk', label: 'VK' },
+  ] as const;
+
+  async function loadCurrentUser() {
+    const res = await fetch(`${BACKEND_URL}/api/user`, {
+      credentials: 'include',
+    });
+    if (!res.ok) return;
+    const json = await res.json();
+    setAuthUser((json.user as CurrentUser | null) || null);
+  }
+
+  async function applyAuthResult() {
+    await loadCurrentUser();
+    setAuthOpen(false);
+  }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('auth') !== 'success') return;
+
+    if (window.opener && window.opener !== window) {
+      window.opener.postMessage(
+        {
+          ok: true,
+          provider: params.get('provider') || '',
+          userId: params.get('userId') || '',
+        } as AuthResultMessage,
+        window.location.origin,
+      );
+      window.close();
+      return;
+    }
+
+    void applyAuthResult();
+    window.history.replaceState({}, '', window.location.pathname);
+  }, []);
+
+  useEffect(() => {
+    void loadCurrentUser();
+  }, []);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent<AuthResultMessage>) => {
+      if (event.origin !== window.location.origin && event.origin !== BACKEND_ORIGIN) return;
+      const data = event.data;
+      if (!data?.ok || !data.provider || !data.userId) return;
+      void applyAuthResult();
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  function startAuth(provider: string) {
+    const popup = window.open(
+      `${BACKEND_URL}/auth/${provider}`,
+      'whoisit_oauth',
+      'popup=yes,width=520,height=720,noopener,noreferrer',
+    );
+
+    if (!popup) {
+      window.location.href = `${BACKEND_URL}/auth/${provider}`;
+      return;
+    }
+
+    setAuthOpen(false);
+  }
 
   return (
     <div className="stage" onClick={() => showControls(val => !val)}>
@@ -311,9 +395,44 @@ export default function App() {
         </div> */}
         <LogoSvg className={`logo ${controls ? 'visible' : ''} ${dotClass !== 'dotInCall' ? 'full' : ''}`} />
 
-        <div className={`statusDot ${controls ? 'visible' : ''} ${dotClass}`} title={status} />
+        <div className="topActions">
+          <button
+            className="authTrigger"
+            onClick={() => setAuthOpen(true)}
+          >
+            {authUser ? `Вошел: ${authUser.accounts?.[0]?.provider || 'user'}` : 'Войти'}
+          </button>
+          <div className={`statusDot ${controls ? 'visible' : ''} ${dotClass}`} title={status} />
+        </div>
       </div>
 
+      {authOpen && (
+        <div
+          className="authOverlay"
+          onClick={(e) => {
+            e.stopPropagation();
+            setAuthOpen(false);
+          }}
+        >
+          <div className="authModal" onClick={(e) => e.stopPropagation()}>
+            <div className="authHeader">
+              <span className="authTitle">Вход</span>
+              <button className="authClose" onClick={() => setAuthOpen(false)}>×</button>
+            </div>
+            <div className="authButtons">
+              {authProviders.map((provider) => (
+                <button
+                  key={provider.id}
+                  className={`authProvider authProvider-${provider.id}`}
+                  onClick={() => startAuth(provider.id)}
+                >
+                  {provider.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
       
 
       <div className={`controls ${controls ? 'visible' : ''}`} onClick={e => e.stopPropagation()}>

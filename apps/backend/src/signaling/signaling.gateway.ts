@@ -47,7 +47,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   }
 
   private async setStatus(socketId: string, status: 'IDLE' | 'MATCHING' | 'IN_CALL') {
-    await this.prisma.user.upsert({
+    await this.prisma.socketSession.upsert({
       where: { socketId },
       update: { status },
       create: { socketId, status },
@@ -131,6 +131,6 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     console.log('[ws] disconnected', socket.id);
     this.removeFromWaiting(socket.id);
     this.endCall(socket.id);
-    await this.prisma.user.deleteMany({ where: { socketId: socket.id } });
+    await this.prisma.socketSession.deleteMany({ where: { socketId: socket.id } });
   }
 }

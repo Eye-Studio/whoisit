@@ -1,0 +1,248 @@
+import { Injectable, BadRequestException } from '@nestjs/common';
+import * as crypto from 'crypto';
+import { PrismaService } from '../prisma/prisma.service';
+import { OAuthProfile, ProviderName, PROVIDERS } from './auth.providers';
+
+type TokenResponse = {
+  accessToken: string;
+  idToken?: string;
+  providerUserId?: string;
+  email?: string;
+};
+
+@Injectable()
+export class AuthService {
+  constructor(private prisma: PrismaService) {}
+
+  async getUserById(id: string) {
+    return this.prisma.user.findUnique({
+      where: { id },
+      include: {
+        accounts: true,
+      },
+    });
+  }
+
+  getAuthUrl(provider: ProviderName, state?: string) {
+    const config = PROVIDERS[provider];
+    const callbackUrl = this.getCallbackUrl(provider);
+    const clientId = this.getClientId(provider);
+
+    const params = new URLSearchParams({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: callbackUrl,
+      scope: config.scope.join(' '),
+    });
+
+    if (state) params.set('state', state);
+
+    return `${config.authorizeUrl}?${params.toString()}`;
+  }
+
+  async handleCallback(provider: ProviderName, code: string, state?: string) {
+    const linkUserId = this.parseState(state);
+    const token = await this.exchangeCode(provider, code);
+    const profile = await this.fetchProfile(provider, token);
+
+    const existingAccount = await this.prisma.oAuthAccount.findUnique({
+      where: {
+        provider_providerUserId: {
+          provider,
+          providerUserId: profile.providerUserId,
+        },
+      },
+      include: { user: true },
+    });
+
+    if (existingAccount) {
+      await this.prisma.oAuthAccount.update({
+        where: { id: existingAccount.id },
+        data: {
+          email: profile.email,
+          name: profile.name,
+          avatarUrl: profile.avatarUrl,
+        },
+      });
+
+      return { userId: existingAccount.userId, accountId: existingAccount.id, isNewUser: false };
+    }
+
+    const userId =
+      (linkUserId &&
+        (await this.prisma.user.findUnique({ where: { id: linkUserId } }))?.id) ||
+      null;
+
+    const user =
+      (userId &&
+        (await this.prisma.user.update({
+          where: { id: userId },
+          data: {
+            email: profile.email || undefined,
+            displayName: profile.name || undefined,
+            avatarUrl: profile.avatarUrl || undefined,
+          },
+        }))) ||
+      (await this.prisma.user.create({
+        data: {
+          email: profile.email,
+          displayName: profile.name,
+          avatarUrl: profile.avatarUrl,
+        },
+      }));
+
+    const account = await this.prisma.oAuthAccount.create({
+      data: {
+        provider,
+        providerUserId: profile.providerUserId,
+        email: profile.email,
+        name: profile.name,
+        avatarUrl: profile.avatarUrl,
+        userId: user.id,
+      },
+    });
+
+    return { userId: user.id, accountId: account.id, isNewUser: !userId };
+  }
+
+  buildState(linkUserId?: string) {
+    if (!linkUserId) return undefined;
+    const secret = process.env.AUTH_STATE_SECRET;
+    if (!secret) return undefined;
+    const ts = Date.now().toString();
+    const data = `${linkUserId}:${ts}`;
+    const sig = crypto.createHmac('sha256', secret).update(data).digest('hex');
+    return `${data}:${sig}`;
+  }
+
+  private parseState(state?: string) {
+    if (!state) return undefined;
+    const secret = process.env.AUTH_STATE_SECRET;
+    if (!secret) return undefined;
+    const parts = state.split(':');
+    if (parts.length !== 3) return undefined;
+    const [userId, ts, sig] = parts;
+    const data = `${userId}:${ts}`;
+    const expected = crypto.createHmac('sha256', secret).update(data).digest('hex');
+    if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return undefined;
+    const ageMs = Date.now() - Number(ts);
+    if (!Number.isFinite(ageMs) || ageMs > 10 * 60 * 1000) return undefined;
+    return userId;
+  }
+
+  private getClientId(provider: ProviderName) {
+    const envKey =
+      provider === 'google'
+        ? 'GOOGLE_CLIENT_ID'
+        : provider === 'yandex'
+          ? 'YANDEX_CLIENT_ID'
+          : 'VK_CLIENT_ID';
+    const value = process.env[envKey];
+    if (!value) throw new BadRequestException(`Missing ${envKey}`);
+    return value;
+  }
+
+  private getClientSecret(provider: ProviderName) {
+    const envKey =
+      provider === 'google'
+        ? 'GOOGLE_CLIENT_SECRET'
+        : provider === 'yandex'
+          ? 'YANDEX_CLIENT_SECRET'
+          : 'VK_CLIENT_SECRET';
+    const value = process.env[envKey];
+    if (!value) throw new BadRequestException(`Missing ${envKey}`);
+    return value;
+  }
+
+  private getCallbackUrl(provider: ProviderName) {
+    const base = process.env.AUTH_CALLBACK_BASE || 'https://whoisit.site';
+    return `${base.replace(/\/$/, '')}/auth/${provider}`;
+  }
+
+  private async exchangeCode(provider: ProviderName, code: string): Promise<TokenResponse> {
+    const callbackUrl = this.getCallbackUrl(provider);
+    const clientId = this.getClientId(provider);
+    const clientSecret = this.getClientSecret(provider);
+
+    const body = new URLSearchParams({
+      code,
+      client_id: clientId,
+      client_secret: clientSecret,
+      redirect_uri: callbackUrl,
+    });
+
+    if (provider === 'google') body.set('grant_type', 'authorization_code');
+    if (provider === 'yandex') body.set('grant_type', 'authorization_code');
+
+    const res = await fetch(PROVIDERS[provider].tokenUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+
+    const json = await res.json();
+    if (!res.ok) {
+      throw new BadRequestException(json);
+    }
+
+    if (provider === 'vk') {
+      return {
+        accessToken: json.access_token,
+        providerUserId: String(json.user_id),
+        email: json.email,
+      };
+    }
+
+    return { accessToken: json.access_token, idToken: json.id_token };
+  }
+
+  private async fetchProfile(provider: ProviderName, token: TokenResponse): Promise<OAuthProfile> {
+    if (provider === 'google') {
+      const res = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+        headers: { Authorization: `Bearer ${token.accessToken}` },
+      });
+      const json = await res.json();
+      if (!res.ok) throw new BadRequestException(json);
+      return {
+        providerUserId: String(json.sub),
+        email: json.email,
+        name: json.name,
+        avatarUrl: json.picture,
+      };
+    }
+
+    if (provider === 'yandex') {
+      const res = await fetch('https://login.yandex.ru/info?format=json', {
+        headers: { Authorization: `OAuth ${token.accessToken}` },
+      });
+      const json = await res.json();
+      if (!res.ok) throw new BadRequestException(json);
+      return {
+        providerUserId: String(json.id),
+        email: json.default_email,
+        name: json.real_name || json.display_name,
+        avatarUrl: json.default_avatar_id
+          ? `https://avatars.yandex.net/get-yapic/${json.default_avatar_id}/islands-200`
+          : undefined,
+      };
+    }
+
+    if (!token.providerUserId) throw new BadRequestException('VK user id missing');
+    const params = new URLSearchParams({
+      user_ids: token.providerUserId,
+      fields: 'photo_200',
+      v: '5.131',
+      access_token: token.accessToken,
+    });
+    const res = await fetch(`https://api.vk.com/method/users.get?${params.toString()}`);
+    const json = await res.json();
+    if (!res.ok || json.error) throw new BadRequestException(json.error || json);
+    const vkUser = json.response?.[0];
+    return {
+      providerUserId: token.providerUserId,
+      email: token.email,
+      name: vkUser ? `${vkUser.first_name} ${vkUser.last_name}`.trim() : undefined,
+      avatarUrl: vkUser?.photo_200,
+    };
+  }
+}
