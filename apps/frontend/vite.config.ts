@@ -17,8 +17,11 @@ export default defineConfig({
       workbox: {
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [
-          /^\/pub\//,              // вот это ключевое
-          /\/.*\.(mp4|webm|mp3)$/i // и на всякий случай по расширениям
+          /^\/auth\//,
+          /^\/api\//,
+          /^\/socket\.io\//,
+          /^\/pub\//,
+          /\/.*\.(mp4|webm|mp3)$/i,
         ],
       }
     })
