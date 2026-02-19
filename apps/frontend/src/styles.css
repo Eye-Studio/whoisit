@@ -430,26 +430,27 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .authButtons {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .authProvider {
   border: 0;
-  border-radius: 12px;
-  padding: 12px 14px;
+  border-radius: 16px;
+  padding: 14px;
   color: #111;
   font-weight: 700;
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 10px;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+  justify-content: center;
+  min-height: 64px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease, opacity 0.2s ease;
 }
 
 .authProvider:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 8px 18px rgba(0,0,0,0.3);
+  transform: translateY(-1px) scale(1.04);
+  box-shadow: 0 10px 22px rgba(0,0,0,0.32);
 }
 
 .authProvider-yandex {
@@ -466,18 +467,18 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 
 .providerLogo {
-  width: 24px;
-  height: 24px;
+  width: 34px;
+  height: 34px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255,255,255,0.7);
+  background: rgba(255,255,255,0.9);
 }
 
 .providerLogo svg {
-  width: 16px;
-  height: 16px;
+  width: 21px;
+  height: 21px;
   fill: currentColor;
 }
 
