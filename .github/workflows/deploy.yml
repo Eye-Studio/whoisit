@@ -38,11 +38,12 @@ jobs:
             exit 0
           fi
 
-          text="⚪ <b>whoisit deploy</b>
-<b>Status:</b> Build started
-<b>Started:</b> ${started_at}
-<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>
-<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>"
+          text="$(printf '%s\n%s\n%s\n%s\n%s' \
+            "⚪ <b>whoisit deploy</b>" \
+            "<b>Status:</b> Build started" \
+            "<b>Started:</b> ${started_at}" \
+            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
+            "<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>")"
 
           response="$(curl -sS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \
             -d "chat_id=${TG_CHAT_ID}" \
@@ -87,11 +88,12 @@ jobs:
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          text="🔴 <b>whoisit deploy</b>
-<b>Status:</b> Build failed
-<b>Started:</b> ${STARTED_AT}
-<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>
-<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>"
+          text="$(printf '%s\n%s\n%s\n%s\n%s' \
+            "🔴 <b>whoisit deploy</b>" \
+            "<b>Status:</b> Build failed" \
+            "<b>Started:</b> ${STARTED_AT}" \
+            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
+            "<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>")"
 
           curl -sS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/editMessageText" \
             -d "chat_id=${TG_CHAT_ID}" \
@@ -110,11 +112,12 @@ jobs:
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          text="⚫ <b>whoisit deploy</b>
-<b>Status:</b> Build cancelled
-<b>Started:</b> ${STARTED_AT}
-<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>
-<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>"
+          text="$(printf '%s\n%s\n%s\n%s\n%s' \
+            "⚫ <b>whoisit deploy</b>" \
+            "<b>Status:</b> Build cancelled" \
+            "<b>Started:</b> ${STARTED_AT}" \
+            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
+            "<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>")"
 
           curl -sS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/editMessageText" \
             -d "chat_id=${TG_CHAT_ID}" \
@@ -139,11 +142,12 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ] || [ -z "$MESSAGE_ID" ] && exit 0
-          text="⚪ <b>whoisit deploy</b>
-<b>Status:</b> Build finished, deploy started
-<b>Started:</b> ${STARTED_AT}
-<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>
-<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>"
+          text="$(printf '%s\n%s\n%s\n%s\n%s' \
+            "⚪ <b>whoisit deploy</b>" \
+            "<b>Status:</b> Build finished, deploy started" \
+            "<b>Started:</b> ${STARTED_AT}" \
+            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
+            "<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>")"
           curl -sS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/editMessageText" \
             -d "chat_id=${TG_CHAT_ID}" \
             -d "message_id=${MESSAGE_ID}" \
@@ -362,11 +366,12 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ] || [ -z "$MESSAGE_ID" ] && exit 0
-          text="🟢 <b>whoisit deploy</b>
-<b>Status:</b> Deployed successfully
-<b>Started:</b> ${STARTED_AT}
-<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>
-<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>"
+          text="$(printf '%s\n%s\n%s\n%s\n%s' \
+            "🟢 <b>whoisit deploy</b>" \
+            "<b>Status:</b> Deployed successfully" \
+            "<b>Started:</b> ${STARTED_AT}" \
+            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
+            "<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>")"
           curl -sS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/editMessageText" \
             -d "chat_id=${TG_CHAT_ID}" \
             -d "message_id=${MESSAGE_ID}" \
@@ -385,11 +390,12 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ] || [ -z "$MESSAGE_ID" ] && exit 0
-          text="🔴 <b>whoisit deploy</b>
-<b>Status:</b> Deploy failed
-<b>Started:</b> ${STARTED_AT}
-<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>
-<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>"
+          text="$(printf '%s\n%s\n%s\n%s\n%s' \
+            "🔴 <b>whoisit deploy</b>" \
+            "<b>Status:</b> Deploy failed" \
+            "<b>Started:</b> ${STARTED_AT}" \
+            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
+            "<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>")"
           curl -sS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/editMessageText" \
             -d "chat_id=${TG_CHAT_ID}" \
             -d "message_id=${MESSAGE_ID}" \
@@ -408,11 +414,12 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ] || [ -z "$MESSAGE_ID" ] && exit 0
-          text="⚫ <b>whoisit deploy</b>
-<b>Status:</b> Deploy cancelled
-<b>Started:</b> ${STARTED_AT}
-<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>
-<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>"
+          text="$(printf '%s\n%s\n%s\n%s\n%s' \
+            "⚫ <b>whoisit deploy</b>" \
+            "<b>Status:</b> Deploy cancelled" \
+            "<b>Started:</b> ${STARTED_AT}" \
+            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
+            "<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>")"
           curl -sS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/editMessageText" \
             -d "chat_id=${TG_CHAT_ID}" \
             -d "message_id=${MESSAGE_ID}" \
