@@ -26,7 +26,7 @@ jobs:
         id: telegram_start
         env:
           TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TG_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -82,7 +82,7 @@ jobs:
         if: ${{ failure() && steps.telegram_start.outputs.message_id != '' }}
         env:
           TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TG_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
           MESSAGE_ID: ${{ steps.telegram_start.outputs.message_id }}
           STARTED_AT: ${{ steps.telegram_start.outputs.started_at }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
@@ -106,7 +106,7 @@ jobs:
         if: ${{ cancelled() && steps.telegram_start.outputs.message_id != '' }}
         env:
           TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TG_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
           MESSAGE_ID: ${{ steps.telegram_start.outputs.message_id }}
           STARTED_AT: ${{ steps.telegram_start.outputs.started_at }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
@@ -135,7 +135,7 @@ jobs:
       - name: Notify Telegram (deploy started)
         env:
           TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TG_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
           MESSAGE_ID: ${{ needs.build-push.outputs.telegram_message_id }}
           STARTED_AT: ${{ needs.build-push.outputs.started_at }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
@@ -359,7 +359,7 @@ jobs:
         if: ${{ success() }}
         env:
           TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TG_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
           MESSAGE_ID: ${{ needs.build-push.outputs.telegram_message_id }}
           STARTED_AT: ${{ needs.build-push.outputs.started_at }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
@@ -383,7 +383,7 @@ jobs:
         if: ${{ failure() }}
         env:
           TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TG_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
           MESSAGE_ID: ${{ needs.build-push.outputs.telegram_message_id }}
           STARTED_AT: ${{ needs.build-push.outputs.started_at }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
@@ -407,7 +407,7 @@ jobs:
         if: ${{ cancelled() }}
         env:
           TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TG_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
           MESSAGE_ID: ${{ needs.build-push.outputs.telegram_message_id }}
           STARTED_AT: ${{ needs.build-push.outputs.started_at }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
