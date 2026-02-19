@@ -19,5 +19,14 @@
     }
   }
 
+  @auth {
+    path /auth/*
+  }
+  reverse_proxy @auth backend:3000 {
+    transport http {
+      versions 1.1
+    }
+  }
+
   reverse_proxy frontend:80
 }

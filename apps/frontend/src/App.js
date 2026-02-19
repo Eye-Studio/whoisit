@@ -1,4 +1,4 @@
-import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { useContext, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { createPeerConnection } from './webrtc';
@@ -197,6 +197,7 @@ export default function App() {
     const [sinkId, setSinkId] = useState('default');
     const [authOpen, setAuthOpen] = useState(false);
     const [authUser, setAuthUser] = useState(null);
+    const [authLoading, setAuthLoading] = useState(true);
     // Чтобы понимать, был ли автосвитч уже сделан
     const autoSwitchedRef = useRef(false);
     async function applySink(deviceId) {
@@ -244,16 +245,35 @@ export default function App() {
         { id: 'vk', label: 'VK' },
     ];
     async function loadCurrentUser() {
-        const res = await fetch(`${BACKEND_URL}/api/user`, {
+        try {
+            const res = await fetch(`${BACKEND_URL}/api/user`, {
+                credentials: 'include',
+            });
+            if (res.status === 401) {
+                setAuthUser(null);
+                return;
+            }
+            if (!res.ok)
+                return;
+            const json = await res.json();
+            setAuthUser(json.user || null);
+        }
+        finally {
+            setAuthLoading(false);
+        }
+    }
+    async function applyAuthResult() {
+        await loadCurrentUser();
+        setAuthOpen(false);
+    }
+    async function logout() {
+        const res = await fetch(`${BACKEND_URL}/api/logout`, {
+            method: 'POST',
             credentials: 'include',
         });
         if (!res.ok)
             return;
-        const json = await res.json();
-        setAuthUser(json.user || null);
-    }
-    async function applyAuthResult() {
-        await loadCurrentUser();
+        setAuthUser(null);
         setAuthOpen(false);
     }
     useEffect(() => {
@@ -295,10 +315,10 @@ export default function App() {
         }
         setAuthOpen(false);
     }
-    return (_jsxs("div", { className: "stage", onClick: () => showControls(val => !val), children: [_jsx(Space, {}), _jsx("video", { ref: remoteVideoRef, className: `remoteVideo ${remoteFit} ${dotClass === 'dotInCall' ? 'visible' : ''}`, autoPlay: true, playsInline: true }), _jsx("div", { className: `localPip ${mediaContext?.portrait ? 'portrait' : ''} ${mediaContext?.started && showSelfVideo ? 'visible' : ''}`, children: _jsx("video", { ref: mediaContext?.myVideoRef, autoPlay: true, playsInline: true, muted: true }) }), _jsxs("div", { className: `topBar`, children: [_jsx(LogoSvg, { className: `logo ${controls ? 'visible' : ''} ${dotClass !== 'dotInCall' ? 'full' : ''}` }), _jsxs("div", { className: "topActions", children: [_jsx("button", { className: "authTrigger", onClick: () => setAuthOpen(true), children: authUser ? `Вошел: ${authUser.accounts?.[0]?.provider || 'user'}` : 'Войти' }), _jsx("div", { className: `statusDot ${controls ? 'visible' : ''} ${dotClass}`, title: status })] })] }), authOpen && (_jsx("div", { className: "authOverlay", onClick: (e) => {
+    return (_jsxs("div", { className: "stage", onClick: () => showControls(val => !val), children: [_jsx(Space, {}), _jsx("video", { ref: remoteVideoRef, className: `remoteVideo ${remoteFit} ${dotClass === 'dotInCall' ? 'visible' : ''}`, autoPlay: true, playsInline: true }), _jsx("div", { className: `localPip ${mediaContext?.portrait ? 'portrait' : ''} ${mediaContext?.started && showSelfVideo ? 'visible' : ''}`, children: _jsx("video", { ref: mediaContext?.myVideoRef, autoPlay: true, playsInline: true, muted: true }) }), _jsxs("div", { className: `topBar`, children: [_jsx(LogoSvg, { className: `logo ${controls ? 'visible' : ''} ${dotClass !== 'dotInCall' ? 'full' : ''}` }), _jsxs("div", { className: "topActions", children: [_jsx("button", { className: `authTrigger ${authUser ? 'userTrigger' : ''}`, onClick: () => setAuthOpen(true), title: authUser ? 'Профиль' : 'Войти', disabled: authLoading, children: authUser ? _jsx("span", { className: "userIcon", children: "\uD83D\uDC64" }) : 'Войти' }), _jsx("div", { className: `statusDot ${controls ? 'visible' : ''} ${dotClass}`, title: status })] })] }), authOpen && (_jsx("div", { className: "authOverlay", onClick: (e) => {
                     e.stopPropagation();
                     setAuthOpen(false);
-                }, children: _jsxs("div", { className: "authModal", onClick: (e) => e.stopPropagation(), children: [_jsxs("div", { className: "authHeader", children: [_jsx("span", { className: "authTitle", children: "\u0412\u0445\u043E\u0434" }), _jsx("button", { className: "authClose", onClick: () => setAuthOpen(false), children: "\u00D7" })] }), _jsx("div", { className: "authButtons", children: authProviders.map((provider) => (_jsx("button", { className: `authProvider authProvider-${provider.id}`, onClick: () => startAuth(provider.id), children: provider.label }, provider.id))) })] }) })), _jsxs("div", { className: `controls ${controls ? 'visible' : ''}`, onClick: e => e.stopPropagation(), children: [status === 'idle' && (_jsx("button", { className: "kt-btn", onClick: () => safeJoin(), children: _jsx(Play, { className: "icon" }) })), status !== 'idle' && (_jsx("button", { className: "kt-btn", onClick: () => {
+                }, children: _jsxs("div", { className: "authModal", onClick: (e) => e.stopPropagation(), children: [_jsxs("div", { className: "authHeader", children: [_jsx("span", { className: "authTitle", children: authUser ? 'Профиль' : 'Вход' }), _jsx("button", { className: "authClose", onClick: () => setAuthOpen(false), children: "\u00D7" })] }), !authUser && (_jsx("div", { className: "authButtons", children: authProviders.map((provider) => (_jsxs("button", { className: `authProvider authProvider-${provider.id}`, onClick: () => startAuth(provider.id), children: [_jsx("span", { className: `providerLogo providerLogo-${provider.id}`, children: _jsx(ProviderIcon, { provider: provider.id }) }), _jsxs("span", { children: ["\u0412\u043E\u0439\u0442\u0438 \u0447\u0435\u0440\u0435\u0437 ", provider.label] })] }, provider.id))) })), authUser && (_jsxs(_Fragment, { children: [_jsx("pre", { className: "authJson", children: JSON.stringify(authUser, null, 2) }), _jsx("button", { className: "authLogout", onClick: () => void logout(), children: "\u0412\u044B\u0439\u0442\u0438" })] }))] }) })), _jsxs("div", { className: `controls ${controls ? 'visible' : ''}`, onClick: e => e.stopPropagation(), children: [status === 'idle' && (_jsx("button", { className: "kt-btn", onClick: () => safeJoin(), children: _jsx(Play, { className: "icon" }) })), status !== 'idle' && (_jsx("button", { className: "kt-btn", onClick: () => {
                             mediaContext?.stop();
                             setStatus('idle');
                             setDate(Date.now());
@@ -333,4 +353,13 @@ const ClickAwayListener = ({ onClickAway, children, ...props }) => {
         };
     }, [onClickAway]);
     return _jsx("div", { ref: ref, ...props, children: children });
+};
+const ProviderIcon = ({ provider }) => {
+    if (provider === 'google') {
+        return (_jsx("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", children: _jsx("path", { d: "M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z" }) }));
+    }
+    if (provider === 'vk') {
+        return (_jsx("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", children: _jsx("path", { d: "m9.489.004.729-.003h3.564l.73.003.914.01.433.007.418.011.403.014.388.016.374.021.36.025.345.03.333.033c1.74.196 2.933.616 3.833 1.516.9.9 1.32 2.092 1.516 3.833l.034.333.029.346.025.36.02.373.025.588.012.41.013.644.009.915.004.98-.001 3.313-.003.73-.01.914-.007.433-.011.418-.014.403-.016.388-.021.374-.025.36-.03.345-.033.333c-.196 1.74-.616 2.933-1.516 3.833-.9.9-2.092 1.32-3.833 1.516l-.333.034-.346.029-.36.025-.373.02-.588.025-.41.012-.644.013-.915.009-.98.004-3.313-.001-.73-.003-.914-.01-.433-.007-.418-.011-.403-.014-.388-.016-.374-.021-.36-.025-.345-.03-.333-.033c-1.74-.196-2.933-.616-3.833-1.516-.9-.9-1.32-2.092-1.516-3.833l-.034-.333-.029-.346-.025-.36-.02-.373-.025-.588-.012-.41-.013-.644-.009-.915-.004-.98.001-3.313.003-.73.01-.914.007-.433.011-.418.014-.403.016-.388.021-.374.025-.36.03-.345.033-.333c.196-1.74.616-2.933 1.516-3.833.9-.9 2.092-1.32 3.833-1.516l.333-.034.346-.029.36-.025.373-.02.588-.025.41-.012.644-.013.915-.009ZM6.79 7.3H4.05c.13 6.24 3.25 9.99 8.72 9.99h.31v-3.57c2.01.2 3.53 1.67 4.14 3.57h2.84c-.78-2.84-2.83-4.41-4.11-5.01 1.28-.74 3.08-2.54 3.51-4.98h-2.58c-.56 1.98-2.22 3.78-3.8 3.95V7.3H10.5v6.92c-1.6-.4-3.62-2.34-3.71-6.92Z" }) }));
+    }
+    return (_jsxs("svg", { viewBox: "0 0 40 40", "aria-hidden": "true", children: [_jsx("rect", { width: "40", height: "40", fill: "#F8604A", rx: "20" }), _jsx("path", { fill: "#fff", d: "M22.776 31.5h4.178v-24h-6.078c-6.112 0-9.324 3.142-9.324 7.77 0 3.695 1.762 5.87 4.904 8.115L11 31.5h4.524l6.077-9.082-2.106-1.416c-2.555-1.726-3.799-3.073-3.799-5.974 0-2.555 1.796-4.282 5.215-4.282h1.864V31.5Z" })] }));
 };

@@ -1,4 +1,14 @@
-import { BadRequestException, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  Req,
+  Res,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { getProviderName } from './auth.providers';
@@ -83,8 +93,9 @@ export class ApiUserController {
   @Get('user')
   async getCurrentUser(@Req() req: Request) {
     const userId = await this.sessionService.getUserId(req);
-    if (!userId) return { user: null };
+    if (!userId) throw new UnauthorizedException();
     const user = await this.authService.getUserById(userId);
+    if (!user) throw new UnauthorizedException();
     return { user };
   }
 

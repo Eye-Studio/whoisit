@@ -8,7 +8,8 @@ type SessionPayload = {
 };
 
 const SESSION_COOKIE_NAME = process.env.SESSION_COOKIE_NAME || 'whoisit_sid';
-const SESSION_TTL_SECONDS = Number(process.env.SESSION_TTL_SECONDS || 60 * 60 * 24 * 30);
+const SESSION_TTL_SECONDS = Number(process.env.SESSION_TTL_SECONDS || 0);
+const PERSISTENT_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365 * 10;
 
 @Injectable()
 export class SessionService {
@@ -18,7 +19,11 @@ export class SessionService {
     const sid = randomUUID();
     const key = this.getKey(sid);
     const payload: SessionPayload = { userId };
-    await this.redis.raw.set(key, JSON.stringify(payload), 'EX', SESSION_TTL_SECONDS);
+    if (SESSION_TTL_SECONDS > 0) {
+      await this.redis.raw.set(key, JSON.stringify(payload), 'EX', SESSION_TTL_SECONDS);
+    } else {
+      await this.redis.raw.set(key, JSON.stringify(payload));
+    }
     res.setHeader('Set-Cookie', this.buildCookie(sid));
   }
 
@@ -35,7 +40,9 @@ export class SessionService {
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw) as SessionPayload;
-      await this.redis.raw.expire(this.getKey(sid), SESSION_TTL_SECONDS);
+      if (SESSION_TTL_SECONDS > 0) {
+        await this.redis.raw.expire(this.getKey(sid), SESSION_TTL_SECONDS);
+      }
       return parsed.userId;
     } catch {
       return null;
@@ -58,12 +65,14 @@ export class SessionService {
   }
 
   private buildCookie(value: string, maxAge = SESSION_TTL_SECONDS) {
+    const cookieMaxAge =
+      maxAge === 0 && value !== '' ? PERSISTENT_COOKIE_MAX_AGE_SECONDS : maxAge;
     const parts = [
       `${SESSION_COOKIE_NAME}=${encodeURIComponent(value)}`,
       'Path=/',
       'HttpOnly',
       'SameSite=Lax',
-      `Max-Age=${maxAge}`,
+      `Max-Age=${cookieMaxAge}`,
     ];
 
     const secureEnabled = process.env.SESSION_COOKIE_SECURE === 'true' || process.env.NODE_ENV === 'production';
