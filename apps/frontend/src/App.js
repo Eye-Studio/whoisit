@@ -308,9 +308,9 @@ export default function App() {
         return () => window.removeEventListener('message', onMessage);
     }, []);
     function startAuth(provider) {
-        const popup = window.open(`${BACKEND_URL}/auth/${provider}`, 'whoisit_oauth', 'popup=yes,width=520,height=720,noopener,noreferrer');
+        const popup = window.open(`${BACKEND_URL}/auth/${provider}`, 'whoisit_oauth', 'popup=yes,width=520,height=720');
         if (!popup) {
-            window.location.href = `${BACKEND_URL}/auth/${provider}`;
+            console.warn('OAuth popup blocked by browser');
             return;
         }
         setAuthOpen(false);

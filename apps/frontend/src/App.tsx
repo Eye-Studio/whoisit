@@ -406,11 +406,11 @@ export default function App() {
     const popup = window.open(
       `${BACKEND_URL}/auth/${provider}`,
       'whoisit_oauth',
-      'popup=yes,width=520,height=720,noopener,noreferrer',
+      'popup=yes,width=520,height=720',
     );
 
     if (!popup) {
-      window.location.href = `${BACKEND_URL}/auth/${provider}`;
+      console.warn('OAuth popup blocked by browser');
       return;
     }
 
