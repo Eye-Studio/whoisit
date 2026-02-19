@@ -348,6 +348,7 @@ jobs:
             # Pull & up
             docker compose -f docker-compose.prod.yml --env-file .env pull
             docker compose -f docker-compose.prod.yml --env-file .env up -d
+            docker compose -f docker-compose.prod.yml --env-file .env up -d --force-recreate --no-deps caddy
 
             # Migrations + seed
             docker compose -f docker-compose.prod.yml --env-file .env exec -T backend pnpm migrate:deploy || true
