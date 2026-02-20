@@ -10,6 +10,11 @@ type TokenResponse = {
   email?: string;
 };
 
+type VkPkce = {
+  verifier: string;
+  challenge: string;
+};
+
 @Injectable()
 export class AuthService {
   constructor(private prisma: PrismaService) {}
@@ -23,7 +28,7 @@ export class AuthService {
     });
   }
 
-  getAuthUrl(provider: ProviderName, state?: string) {
+  getAuthUrl(provider: ProviderName, state?: string, vkChallenge?: string) {
     const config = PROVIDERS[provider];
     const callbackUrl = this.getCallbackUrl(provider);
     const clientId = this.getClientId(provider);
@@ -36,13 +41,60 @@ export class AuthService {
     });
 
     if (state) params.set('state', state);
+    if (provider === 'vk') {
+      if (!vkChallenge) {
+        throw new BadRequestException('VK PKCE challenge is missing');
+      }
+      params.set('code_challenge', vkChallenge);
+      params.set('code_challenge_method', 'S256');
+    }
 
     return `${config.authorizeUrl}?${params.toString()}`;
   }
 
-  async handleCallback(provider: ProviderName, code: string, state?: string) {
+  createVkPkce(): VkPkce {
+    const verifier = this.toBase64Url(crypto.randomBytes(32));
+    const challenge = this.toBase64Url(crypto.createHash('sha256').update(verifier).digest());
+    return { verifier, challenge };
+  }
+
+  buildVkPkceCookie(verifier: string) {
+    const parts = [
+      `vk_pkce_verifier=${encodeURIComponent(verifier)}`,
+      'Path=/auth/vk',
+      'HttpOnly',
+      'SameSite=Lax',
+      'Max-Age=600',
+    ];
+    if (process.env.NODE_ENV === 'production') parts.push('Secure');
+    return parts.join('; ');
+  }
+
+  clearVkPkceCookie() {
+    const parts = [
+      'vk_pkce_verifier=',
+      'Path=/auth/vk',
+      'HttpOnly',
+      'SameSite=Lax',
+      'Max-Age=0',
+    ];
+    if (process.env.NODE_ENV === 'production') parts.push('Secure');
+    return parts.join('; ');
+  }
+
+  getVkPkceVerifier(cookieHeader?: string) {
+    if (!cookieHeader) return undefined;
+    const cookies = cookieHeader.split(';');
+    for (const cookie of cookies) {
+      const [name, ...rest] = cookie.trim().split('=');
+      if (name === 'vk_pkce_verifier') return decodeURIComponent(rest.join('='));
+    }
+    return undefined;
+  }
+
+  async handleCallback(provider: ProviderName, code: string, state?: string, vkVerifier?: string) {
     const linkUserId = this.parseState(state);
-    const token = await this.exchangeCode(provider, code);
+    const token = await this.exchangeCode(provider, code, vkVerifier);
     const profile = await this.fetchProfile(provider, token);
 
     const existingAccount = await this.prisma.oAuthAccount.findUnique({
@@ -159,7 +211,11 @@ export class AuthService {
     return `${base.replace(/\/$/, '')}/auth/${provider}`;
   }
 
-  private async exchangeCode(provider: ProviderName, code: string): Promise<TokenResponse> {
+  private async exchangeCode(
+    provider: ProviderName,
+    code: string,
+    vkVerifier?: string,
+  ): Promise<TokenResponse> {
     const callbackUrl = this.getCallbackUrl(provider);
     const clientId = this.getClientId(provider);
     const clientSecret = this.getClientSecret(provider);
@@ -171,8 +227,12 @@ export class AuthService {
       redirect_uri: callbackUrl,
     });
 
-    if (provider === 'google') body.set('grant_type', 'authorization_code');
-    if (provider === 'yandex') body.set('grant_type', 'authorization_code');
+    if (provider === 'google' || provider === 'yandex' || provider === 'vk') {
+      body.set('grant_type', 'authorization_code');
+    }
+    if (provider === 'vk' && vkVerifier) {
+      body.set('code_verifier', vkVerifier);
+    }
 
     const res = await fetch(PROVIDERS[provider].tokenUrl, {
       method: 'POST',
@@ -244,5 +304,13 @@ export class AuthService {
       name: vkUser ? `${vkUser.first_name} ${vkUser.last_name}`.trim() : undefined,
       avatarUrl: vkUser?.photo_200,
     };
+  }
+
+  private toBase64Url(value: Buffer) {
+    return value
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
   }
 }

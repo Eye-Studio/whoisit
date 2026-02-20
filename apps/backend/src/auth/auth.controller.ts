@@ -39,12 +39,27 @@ export class AuthController {
     if (!code) {
       const currentUserId = await this.sessionService.getUserId(req);
       const state = this.authService.buildState(currentUserId || undefined);
+      if (provider === 'vk') {
+        const pkce = this.authService.createVkPkce();
+        res.setHeader('Set-Cookie', this.authService.buildVkPkceCookie(pkce.verifier));
+        const url = this.authService.getAuthUrl(provider, state, pkce.challenge);
+        return res.redirect(url);
+      }
       const url = this.authService.getAuthUrl(provider, state);
       return res.redirect(url);
     }
 
-    const result = await this.authService.handleCallback(provider, code, query.state as string | undefined);
+    const vkVerifier = this.authService.getVkPkceVerifier(req.headers.cookie);
+    const result = await this.authService.handleCallback(
+      provider,
+      code,
+      query.state as string | undefined,
+      vkVerifier,
+    );
     await this.sessionService.createSession(res, result.userId);
+    if (provider === 'vk') {
+      res.append('Set-Cookie', this.authService.clearVkPkceCookie());
+    }
 
     const frontendUrl = process.env.FRONTEND_URL;
     if (frontendUrl) {
