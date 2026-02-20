@@ -55,6 +55,7 @@ export class AuthController {
       code,
       query.state as string | undefined,
       vkVerifier,
+      query.device_id as string | undefined,
     );
     await this.sessionService.createSession(res, result.userId);
     if (provider === 'vk') {

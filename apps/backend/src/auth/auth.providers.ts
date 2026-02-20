@@ -29,8 +29,8 @@ export const PROVIDERS: Record<ProviderName, ProviderConfig> = {
   },
   vk: {
     name: 'vk',
-    authorizeUrl: 'https://id.vk.com/authorize',
-    tokenUrl: 'https://oauth.vk.com/access_token',
+    authorizeUrl: 'https://id.vk.ru/authorize',
+    tokenUrl: 'https://id.vk.ru/oauth2/auth',
     scope: ['email', 'phone', 'photos'],
   },
 };

@@ -92,9 +92,15 @@ export class AuthService {
     return undefined;
   }
 
-  async handleCallback(provider: ProviderName, code: string, state?: string, vkVerifier?: string) {
+  async handleCallback(
+    provider: ProviderName,
+    code: string,
+    state?: string,
+    vkVerifier?: string,
+    vkDeviceId?: string,
+  ) {
     const linkUserId = this.parseState(state);
-    const token = await this.exchangeCode(provider, code, vkVerifier);
+    const token = await this.exchangeCode(provider, code, state, vkVerifier, vkDeviceId);
     const profile = await this.fetchProfile(provider, token);
 
     const existingAccount = await this.prisma.oAuthAccount.findUnique({
@@ -214,7 +220,9 @@ export class AuthService {
   private async exchangeCode(
     provider: ProviderName,
     code: string,
+    state?: string,
     vkVerifier?: string,
+    vkDeviceId?: string,
   ): Promise<TokenResponse> {
     const callbackUrl = this.getCallbackUrl(provider);
     const clientId = this.getClientId(provider);
@@ -232,6 +240,12 @@ export class AuthService {
     }
     if (provider === 'vk' && vkVerifier) {
       body.set('code_verifier', vkVerifier);
+    }
+    if (provider === 'vk' && vkDeviceId) {
+      body.set('device_id', vkDeviceId);
+    }
+    if (provider === 'vk' && state) {
+      body.set('state', state);
     }
 
     const res = await fetch(PROVIDERS[provider].tokenUrl, {
@@ -287,22 +301,24 @@ export class AuthService {
       };
     }
 
-    if (!token.providerUserId) throw new BadRequestException('VK user id missing');
-    const params = new URLSearchParams({
-      user_ids: token.providerUserId,
-      fields: 'photo_max_orig,photo_200,photo_100',
-      v: '5.131',
+    const vkProfileBody = new URLSearchParams({
       access_token: token.accessToken,
+      client_id: this.getClientId('vk'),
     });
-    const res = await fetch(`https://api.vk.com/method/users.get?${params.toString()}`);
+    const res = await fetch('https://id.vk.ru/oauth2/user_info', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: vkProfileBody,
+    });
     const json = await res.json();
     if (!res.ok || json.error) throw new BadRequestException(json.error || json);
-    const vkUser = json.response?.[0];
+    const vkUser = json.user;
+    if (!vkUser?.user_id) throw new BadRequestException('VK user id missing');
     return {
-      providerUserId: token.providerUserId,
-      email: token.email,
-      name: vkUser ? `${vkUser.first_name} ${vkUser.last_name}`.trim() : undefined,
-      avatarUrl: vkUser?.photo_max_orig || vkUser?.photo_200 || vkUser?.photo_100,
+      providerUserId: String(vkUser.user_id),
+      email: vkUser.email || token.email,
+      name: `${vkUser.first_name || ''} ${vkUser.last_name || ''}`.trim() || undefined,
+      avatarUrl: vkUser.avatar,
     };
   }
 
