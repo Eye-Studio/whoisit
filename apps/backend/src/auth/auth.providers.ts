@@ -19,13 +19,13 @@ export const PROVIDERS: Record<ProviderName, ProviderConfig> = {
     name: 'google',
     authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
     tokenUrl: 'https://oauth2.googleapis.com/token',
-    scope: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/user.phonenumbers.read'],
+    scope: ['openid', 'email', 'profile'],
   },
   yandex: {
     name: 'yandex',
     authorizeUrl: 'https://oauth.yandex.com/authorize',
     tokenUrl: 'https://oauth.yandex.com/token',
-    scope: ['login:email', 'login:info', 'login:avatar', 'login:phone'],
+    scope: ['login:email', 'login:info'],
   },
   vk: {
     name: 'vk',
