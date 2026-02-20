@@ -25,7 +25,7 @@ export const PROVIDERS: Record<ProviderName, ProviderConfig> = {
     name: 'yandex',
     authorizeUrl: 'https://oauth.yandex.com/authorize',
     tokenUrl: 'https://oauth.yandex.com/token',
-    scope: ['login:email', 'login:info'],
+    scope: ['login:email', 'login:info', 'login:avatar'],
   },
   vk: {
     name: 'vk',
