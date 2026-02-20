@@ -290,7 +290,7 @@ export class AuthService {
     if (!token.providerUserId) throw new BadRequestException('VK user id missing');
     const params = new URLSearchParams({
       user_ids: token.providerUserId,
-      fields: 'photo_200',
+      fields: 'photo_max_orig,photo_200,photo_100',
       v: '5.131',
       access_token: token.accessToken,
     });
@@ -302,7 +302,7 @@ export class AuthService {
       providerUserId: token.providerUserId,
       email: token.email,
       name: vkUser ? `${vkUser.first_name} ${vkUser.last_name}`.trim() : undefined,
-      avatarUrl: vkUser?.photo_200,
+      avatarUrl: vkUser?.photo_max_orig || vkUser?.photo_200 || vkUser?.photo_100,
     };
   }
 
