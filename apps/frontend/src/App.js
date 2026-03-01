@@ -1,5 +1,5 @@
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { createPeerConnection } from './webrtc';
 import LogoSvg from './logo.svg?react';
@@ -15,6 +15,38 @@ import Stop from './assets/stop-svgrepo-com.svg?react';
 import { Space } from './components/space';
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || window.location.origin;
 const BACKEND_ORIGIN = new URL(BACKEND_URL, window.location.origin).origin;
+function pickNearestPipCorner(centerX, centerY, width, height, margin = 16) {
+    const points = {
+        'top-left': { x: margin + width / 2, y: margin + height / 2 },
+        'top-right': { x: window.innerWidth - margin - width / 2, y: margin + height / 2 },
+        'bottom-left': { x: margin + width / 2, y: window.innerHeight - margin - height / 2 },
+        'bottom-right': { x: window.innerWidth - margin - width / 2, y: window.innerHeight - margin - height / 2 },
+    };
+    return Object.entries(points)
+        .sort((a, b) => {
+        const da = (a[1].x - centerX) ** 2 + (a[1].y - centerY) ** 2;
+        const db = (b[1].x - centerX) ** 2 + (b[1].y - centerY) ** 2;
+        return da - db;
+    })[0][0];
+}
+function getPipPositionForCorner(corner, width, height, margin = 16) {
+    const left = margin;
+    const right = Math.max(margin, window.innerWidth - width - margin);
+    const top = margin;
+    const bottom = Math.max(margin, window.innerHeight - height - margin);
+    if (corner === 'top-left')
+        return { x: left, y: top };
+    if (corner === 'top-right')
+        return { x: right, y: top };
+    if (corner === 'bottom-left')
+        return { x: left, y: bottom };
+    return { x: right, y: bottom };
+}
+function getLocalPipSize(el) {
+    const width = el?.offsetWidth || 160;
+    const height = el?.offsetHeight || 120;
+    return { width, height };
+}
 export default function App() {
     const mediaContext = useContext(MediaContext);
     const [status, setStatus] = useState('idle');
@@ -238,7 +270,77 @@ export default function App() {
             }
         });
     }, [mediaContext]);
+    useEffect(() => {
+        let pipRetryTimer = null;
+        async function enterPictureInPicture(video) {
+            const pipVideo = video;
+            // Hint browser that this element is eligible for automatic PiP.
+            pipVideo.disablePictureInPicture = false;
+            pipVideo.autoPictureInPicture = true;
+            if (typeof pipVideo.webkitSupportsPresentationMode === 'function' &&
+                pipVideo.webkitSupportsPresentationMode('picture-in-picture') &&
+                typeof pipVideo.webkitSetPresentationMode === 'function') {
+                pipVideo.webkitSetPresentationMode('picture-in-picture');
+                return;
+            }
+            if (typeof video.requestPictureInPicture === 'function') {
+                if (document.pictureInPictureElement === video)
+                    return;
+                await video.requestPictureInPicture();
+            }
+        }
+        async function exitPictureInPicture(video) {
+            const pipVideo = video;
+            if (typeof pipVideo.webkitSetPresentationMode === 'function') {
+                pipVideo.webkitSetPresentationMode('inline');
+            }
+            if (document.pictureInPictureElement) {
+                await document.exitPictureInPicture();
+            }
+        }
+        const clearPipRetry = () => {
+            if (pipRetryTimer !== null) {
+                window.clearInterval(pipRetryTimer);
+                pipRetryTimer = null;
+            }
+        };
+        const hasLiveRemoteVideo = (video) => video.srcObject instanceof MediaStream &&
+            video.srcObject.getVideoTracks().some((track) => track.readyState === 'live');
+        const tryEnterPip = () => {
+            const remoteVideo = remoteVideoRef.current;
+            if (!remoteVideo || !hasLiveRemoteVideo(remoteVideo))
+                return;
+            void enterPictureInPicture(remoteVideo).catch(() => { });
+        };
+        const onVisibilityChange = () => {
+            const remoteVideo = remoteVideoRef.current;
+            if (!remoteVideo)
+                return;
+            if (status === 'in_call' && document.visibilityState === 'hidden') {
+                tryEnterPip();
+                clearPipRetry();
+                // Some browsers reject PiP until playback state/user-activation is settled.
+                pipRetryTimer = window.setInterval(tryEnterPip, 1500);
+                return;
+            }
+            clearPipRetry();
+            if (document.visibilityState === 'visible') {
+                void exitPictureInPicture(remoteVideo).catch(() => { });
+            }
+        };
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        onVisibilityChange();
+        return () => {
+            clearPipRetry();
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+        };
+    }, [status]);
     const [showSelfVideo, setShowSelfVideo] = useState(true);
+    const localPipRef = useRef(null);
+    const [localPipCorner, setLocalPipCorner] = useState('bottom-right');
+    const [localPipPosition, setLocalPipPosition] = useState(() => getPipPositionForCorner('bottom-right', 160, 120));
+    const [localPipDragging, setLocalPipDragging] = useState(false);
+    const localPipDragStartRef = useRef(null);
     const authProviders = [
         { id: 'yandex', label: 'Yandex' },
         { id: 'google', label: 'Google' },
@@ -315,7 +417,81 @@ export default function App() {
         }
         setAuthOpen(false);
     }
-    return (_jsxs("div", { className: "stage", onClick: () => showControls(val => !val), children: [_jsx(Space, {}), _jsx("video", { ref: remoteVideoRef, className: `remoteVideo ${remoteFit} ${dotClass === 'dotInCall' ? 'visible' : ''}`, autoPlay: true, playsInline: true }), _jsx("div", { className: `localPip ${mediaContext?.portrait ? 'portrait' : ''} ${mediaContext?.started && showSelfVideo ? 'visible' : ''}`, children: _jsx("video", { ref: mediaContext?.myVideoRef, autoPlay: true, playsInline: true, muted: true }) }), _jsxs("div", { className: `topBar`, children: [_jsx(LogoSvg, { className: `logo ${controls ? 'visible' : ''} ${dotClass !== 'dotInCall' ? 'full' : ''}` }), _jsxs("div", { className: "topActions", children: [_jsx("button", { className: `authTrigger ${authUser ? 'userTrigger' : ''}`, onClick: () => setAuthOpen(true), title: authUser ? 'Профиль' : 'Войти', disabled: authLoading, children: authUser ? _jsx("span", { className: "userIcon", children: "\uD83D\uDC64" }) : 'Войти' }), _jsx("div", { className: `statusDot ${controls ? 'visible' : ''} ${dotClass}`, title: status })] })] }), authOpen && (_jsx("div", { className: "authOverlay", onClick: (e) => {
+    function onLocalPipPointerDown(event) {
+        event.stopPropagation();
+        // Touch events may report non-mouse button values in some browsers.
+        if (event.pointerType === 'mouse' && event.button !== 0)
+            return;
+        localPipDragStartRef.current = {
+            pointerX: event.clientX,
+            pointerY: event.clientY,
+            pipX: localPipPosition.x,
+            pipY: localPipPosition.y,
+        };
+        setLocalPipDragging(true);
+        if (typeof event.currentTarget.setPointerCapture === 'function') {
+            event.currentTarget.setPointerCapture(event.pointerId);
+        }
+    }
+    function onLocalPipPointerMove(event) {
+        if (!localPipDragging)
+            return;
+        const start = localPipDragStartRef.current;
+        if (!start)
+            return;
+        const { width, height } = getLocalPipSize(localPipRef.current);
+        const nextX = start.pipX + (event.clientX - start.pointerX);
+        const nextY = start.pipY + (event.clientY - start.pointerY);
+        const minX = 16;
+        const minY = 16;
+        const maxX = window.innerWidth - width - 16;
+        const maxY = window.innerHeight - height - 16;
+        setLocalPipPosition({
+            x: Math.min(Math.max(nextX, minX), maxX),
+            y: Math.min(Math.max(nextY, minY), maxY),
+        });
+    }
+    function onLocalPipPointerUp(event) {
+        if (!localPipDragging)
+            return;
+        const rect = localPipRef.current?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
+        const { width, height } = getLocalPipSize(localPipRef.current);
+        const corner = pickNearestPipCorner(rect.left + rect.width / 2, rect.top + rect.height / 2, width, height);
+        setLocalPipCorner(corner);
+        setLocalPipPosition(getPipPositionForCorner(corner, width, height));
+        localPipDragStartRef.current = null;
+        setLocalPipDragging(false);
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+    }
+    function onLocalPipPointerCancel(event) {
+        localPipDragStartRef.current = null;
+        setLocalPipDragging(false);
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+    }
+    const alignLocalPipToCorner = useCallback((corner) => {
+        const { width, height } = getLocalPipSize(localPipRef.current);
+        setLocalPipPosition(getPipPositionForCorner(corner, width, height));
+    }, []);
+    useLayoutEffect(() => {
+        if (!mediaContext?.started || !showSelfVideo)
+            return;
+        alignLocalPipToCorner(localPipCorner);
+    }, [alignLocalPipToCorner, localPipCorner, mediaContext?.portrait, mediaContext?.started, showSelfVideo]);
+    useEffect(() => {
+        if (!mediaContext?.started || !showSelfVideo)
+            return;
+        const onResize = () => alignLocalPipToCorner(localPipCorner);
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+    }, [alignLocalPipToCorner, localPipCorner, mediaContext?.started, showSelfVideo]);
+    return (_jsxs("div", { className: "stage", onClick: () => showControls(val => !val), children: [_jsx(Space, {}), _jsx("video", { ref: remoteVideoRef, className: `remoteVideo ${remoteFit} ${dotClass === 'dotInCall' ? 'visible' : ''}`, autoPlay: true, playsInline: true }), _jsx("div", { ref: localPipRef, className: `localPip ${localPipDragging ? 'dragging' : ''} ${mediaContext?.portrait ? 'portrait' : ''} ${mediaContext?.started && showSelfVideo ? 'visible' : ''}`, style: {
+                    left: `${localPipPosition.x}px`,
+                    top: `${localPipPosition.y}px`,
+                }, onClick: (event) => event.stopPropagation(), onPointerDown: onLocalPipPointerDown, onPointerMove: onLocalPipPointerMove, onPointerUp: onLocalPipPointerUp, onPointerCancel: onLocalPipPointerCancel, children: _jsx("video", { ref: mediaContext?.myVideoRef, autoPlay: true, playsInline: true, muted: true, draggable: false }) }), _jsxs("div", { className: `topBar`, children: [_jsx(LogoSvg, { className: `logo ${controls ? 'visible' : ''} ${dotClass !== 'dotInCall' ? 'full' : ''}` }), _jsxs("div", { className: "topActions", children: [_jsx("button", { className: `authTrigger ${authUser ? 'userTrigger' : ''}`, onClick: () => setAuthOpen(true), title: authUser ? 'Профиль' : 'Войти', disabled: authLoading, children: authUser ? _jsx("span", { className: "userIcon", children: "\uD83D\uDC64" }) : 'Войти' }), _jsx("div", { className: `statusDot ${controls ? 'visible' : ''} ${dotClass}`, title: status })] })] }), authOpen && (_jsx("div", { className: "authOverlay", onClick: (e) => {
                     e.stopPropagation();
                     setAuthOpen(false);
                 }, children: _jsxs("div", { className: "authModal", onClick: (e) => e.stopPropagation(), children: [_jsxs("div", { className: "authHeader", children: [_jsx("span", { className: "authTitle", children: authUser ? 'Профиль' : 'Вход' }), _jsx("button", { className: "authClose", onClick: () => setAuthOpen(false), children: "\u00D7" })] }), !authUser && (_jsx("div", { className: "authButtons", children: authProviders.map((provider) => (_jsx("button", { className: `authProvider authProvider-${provider.id}`, onClick: () => startAuth(provider.id), "aria-label": `Войти через ${provider.label}`, title: provider.label, children: _jsx("span", { className: `providerLogo providerLogo-${provider.id}`, children: _jsx(ProviderIcon, { provider: provider.id }) }) }, provider.id))) })), authUser && (_jsxs(_Fragment, { children: [_jsx("pre", { className: "authJson", children: JSON.stringify(authUser, null, 2) }), _jsx("button", { className: "authLogout", onClick: () => void logout(), children: "\u0412\u044B\u0439\u0442\u0438" })] }))] }) })), _jsxs("div", { className: `controls ${controls ? 'visible' : ''}`, onClick: e => e.stopPropagation(), children: [status === 'idle' && (_jsx("button", { className: "kt-btn", onClick: () => safeJoin(), children: _jsx(Play, { className: "icon" }) })), status !== 'idle' && (_jsx("button", { className: "kt-btn", onClick: () => {
@@ -325,7 +501,7 @@ export default function App() {
                         }, children: _jsx(Stop, { className: 'icon' }) })), mediaContext?.started && status === 'in_call' && (_jsx("button", { className: "kt-btn", onClick: () => setRemoteFit((v) => (v === 'cover' ? 'contain' : 'cover')), children: "\u26F6" })), mediaContext?.started && (_jsx("button", { className: "kt-btn", onClick: () => mediaContext.setMicEnabled(!mediaContext.micEnabled), children: mediaContext.micEnabled ? _jsx(Mic, { className: "icon" }) : _jsx(MicOff, { className: "icon" }) })), mediaContext?.started && (_jsxs("div", { className: 'column', children: [mediaContext.cameras.length > 2 && (_jsx(Select, { value: mediaContext.cameras.find(i => i.deviceId === mediaContext.currentCameraId) || mediaContext.cameras[0], values: mediaContext.cameras, Item: ({ item, selected, onClick }) => (_jsx("a", { href: "#", className: `block ${selected ? 'selected' : ''}`, onClick: onClick, children: item.label })), onChange: v => v && mediaContext.switchVideoDevice(v.deviceId), children: "..." })), _jsx("button", { className: "kt-btn", onClick: () => mediaContext.setCameraEnabled(!mediaContext.camEnabled), children: mediaContext.camEnabled ? _jsx(Camera, { className: "icon" }) : _jsx(CameraOff, { className: "icon" }) })] })), mediaContext?.started && (_jsxs("div", { className: 'column', children: [mediaContext.outputs.length > 2 && (_jsx(Select, { value: mediaContext.outputs.find(i => i.deviceId === sinkId) || mediaContext.outputs[0], values: mediaContext.outputs, Item: ({ item, selected, onClick }) => (_jsx("a", { href: "#", className: `block ${selected ? 'selected' : ''}`, onClick: onClick, children: item.label })), onChange: v => {
                                     if (!v)
                                         return;
-                                    console.log(v, mediaContext.mics.find(i => i.groupId === v.groupId));
+                                    // console.log(v, mediaContext.mics.find(i => i.groupId === v.groupId));
                                     mediaContext.setMic(mediaContext.mics.find(i => i.groupId === v.groupId).deviceId);
                                     applySink(v.deviceId);
                                 }, children: "..." })), _jsx("button", { className: "kt-btn", onClick: () => {

@@ -16,7 +16,7 @@ export const Space = () => {
     }
     useEffect(() => {
         const move = (e) => {
-            console.log(tx, ty);
+            // console.log(tx, ty);
             const cx = window.innerWidth / 2;
             const cy = window.innerHeight / 2;
             // нормализуем от -1 до 1

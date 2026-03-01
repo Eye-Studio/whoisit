@@ -20,7 +20,7 @@ export const Space = () => {
 
   useEffect(() => {
     const move = (e: MouseEvent) => {
-      console.log(tx, ty);
+      // console.log(tx, ty);
       const cx = window.innerWidth / 2;
       const cy = window.innerHeight / 2;
 

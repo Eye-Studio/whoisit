@@ -1,4 +1,4 @@
-import { FC, HTMLAttributes, PropsWithChildren, useContext, useEffect, useRef, useState } from 'react';
+import { FC, HTMLAttributes, PropsWithChildren, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { createPeerConnection, Role } from './webrtc';
 
@@ -52,6 +52,48 @@ type CurrentUser = {
   updatedAt: string;
   accounts: CurrentUserAccount[];
 };
+
+type PipCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+
+function pickNearestPipCorner(
+  centerX: number,
+  centerY: number,
+  width: number,
+  height: number,
+  margin = 16,
+): PipCorner {
+  const points: Record<PipCorner, { x: number; y: number }> = {
+    'top-left': { x: margin + width / 2, y: margin + height / 2 },
+    'top-right': { x: window.innerWidth - margin - width / 2, y: margin + height / 2 },
+    'bottom-left': { x: margin + width / 2, y: window.innerHeight - margin - height / 2 },
+    'bottom-right': { x: window.innerWidth - margin - width / 2, y: window.innerHeight - margin - height / 2 },
+  };
+
+  return (Object.entries(points) as Array<[PipCorner, { x: number; y: number }]>)
+    .sort((a, b) => {
+      const da = (a[1].x - centerX) ** 2 + (a[1].y - centerY) ** 2;
+      const db = (b[1].x - centerX) ** 2 + (b[1].y - centerY) ** 2;
+      return da - db;
+    })[0][0];
+}
+
+function getPipPositionForCorner(corner: PipCorner, width: number, height: number, margin = 16) {
+  const left = margin;
+  const right = Math.max(margin, window.innerWidth - width - margin);
+  const top = margin;
+  const bottom = Math.max(margin, window.innerHeight - height - margin);
+
+  if (corner === 'top-left') return { x: left, y: top };
+  if (corner === 'top-right') return { x: right, y: top };
+  if (corner === 'bottom-left') return { x: left, y: bottom };
+  return { x: right, y: bottom };
+}
+
+function getLocalPipSize(el: HTMLDivElement | null) {
+  const width = el?.offsetWidth || 160;
+  const height = el?.offsetHeight || 120;
+  return { width, height };
+}
 
 export default function App() {
   const mediaContext = useContext(MediaContext);
@@ -321,7 +363,100 @@ export default function App() {
     });
   }, [mediaContext]);
 
+  useEffect(() => {
+    let pipRetryTimer: number | null = null;
+
+    async function enterPictureInPicture(video: HTMLVideoElement) {
+      const pipVideo = video as HTMLVideoElement & {
+        disablePictureInPicture?: boolean;
+        autoPictureInPicture?: boolean;
+        webkitSupportsPresentationMode?: (mode: string) => boolean;
+        webkitSetPresentationMode?: (mode: 'inline' | 'picture-in-picture' | 'fullscreen') => void;
+      };
+
+      // Hint browser that this element is eligible for automatic PiP.
+      pipVideo.disablePictureInPicture = false;
+      pipVideo.autoPictureInPicture = true;
+
+      if (
+        typeof pipVideo.webkitSupportsPresentationMode === 'function' &&
+        pipVideo.webkitSupportsPresentationMode('picture-in-picture') &&
+        typeof pipVideo.webkitSetPresentationMode === 'function'
+      ) {
+        pipVideo.webkitSetPresentationMode('picture-in-picture');
+        return;
+      }
+
+      if (typeof video.requestPictureInPicture === 'function') {
+        if (document.pictureInPictureElement === video) return;
+        await video.requestPictureInPicture();
+      }
+    }
+
+    async function exitPictureInPicture(video: HTMLVideoElement) {
+      const pipVideo = video as HTMLVideoElement & {
+        webkitSetPresentationMode?: (mode: 'inline' | 'picture-in-picture' | 'fullscreen') => void;
+      };
+
+      if (typeof pipVideo.webkitSetPresentationMode === 'function') {
+        pipVideo.webkitSetPresentationMode('inline');
+      }
+
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      }
+    }
+
+    const clearPipRetry = () => {
+      if (pipRetryTimer !== null) {
+        window.clearInterval(pipRetryTimer);
+        pipRetryTimer = null;
+      }
+    };
+
+    const hasLiveRemoteVideo = (video: HTMLVideoElement) =>
+      video.srcObject instanceof MediaStream &&
+      video.srcObject.getVideoTracks().some((track) => track.readyState === 'live');
+
+    const tryEnterPip = () => {
+      const remoteVideo = remoteVideoRef.current;
+      if (!remoteVideo || !hasLiveRemoteVideo(remoteVideo)) return;
+      void enterPictureInPicture(remoteVideo).catch(() => {});
+    };
+
+    const onVisibilityChange = () => {
+      const remoteVideo = remoteVideoRef.current;
+      if (!remoteVideo) return;
+
+      if (status === 'in_call' && document.visibilityState === 'hidden') {
+        tryEnterPip();
+        clearPipRetry();
+        // Some browsers reject PiP until playback state/user-activation is settled.
+        pipRetryTimer = window.setInterval(tryEnterPip, 1500);
+        return;
+      }
+
+      clearPipRetry();
+      if (document.visibilityState === 'visible') {
+        void exitPictureInPicture(remoteVideo).catch(() => {});
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    onVisibilityChange();
+
+    return () => {
+      clearPipRetry();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [status]);
+
   const [showSelfVideo, setShowSelfVideo] = useState(true);
+  const localPipRef = useRef<HTMLDivElement | null>(null);
+  const [localPipCorner, setLocalPipCorner] = useState<PipCorner>('bottom-right');
+  const [localPipPosition, setLocalPipPosition] = useState(() => getPipPositionForCorner('bottom-right', 160, 120));
+  const [localPipDragging, setLocalPipDragging] = useState(false);
+  const localPipDragStartRef = useRef<{ pointerX: number; pointerY: number; pipX: number; pipY: number } | null>(null);
   const authProviders = [
     { id: 'yandex', label: 'Yandex' },
     { id: 'google', label: 'Google' },
@@ -417,13 +552,107 @@ export default function App() {
     setAuthOpen(false);
   }
 
+  function onLocalPipPointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    event.stopPropagation();
+    // Touch events may report non-mouse button values in some browsers.
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    localPipDragStartRef.current = {
+      pointerX: event.clientX,
+      pointerY: event.clientY,
+      pipX: localPipPosition.x,
+      pipY: localPipPosition.y,
+    };
+    setLocalPipDragging(true);
+    if (typeof event.currentTarget.setPointerCapture === 'function') {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+  }
+
+  function onLocalPipPointerMove(event: React.PointerEvent<HTMLDivElement>) {
+    if (!localPipDragging) return;
+    const start = localPipDragStartRef.current;
+    if (!start) return;
+    const { width, height } = getLocalPipSize(localPipRef.current);
+    const nextX = start.pipX + (event.clientX - start.pointerX);
+    const nextY = start.pipY + (event.clientY - start.pointerY);
+    const minX = 16;
+    const minY = 16;
+    const maxX = window.innerWidth - width - 16;
+    const maxY = window.innerHeight - height - 16;
+    setLocalPipPosition({
+      x: Math.min(Math.max(nextX, minX), maxX),
+      y: Math.min(Math.max(nextY, minY), maxY),
+    });
+  }
+
+  function onLocalPipPointerUp(event: React.PointerEvent<HTMLDivElement>) {
+    if (!localPipDragging) return;
+    const rect = localPipRef.current?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
+    const { width, height } = getLocalPipSize(localPipRef.current);
+    const corner = pickNearestPipCorner(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2,
+      width,
+      height,
+    );
+    setLocalPipCorner(corner);
+    setLocalPipPosition(getPipPositionForCorner(corner, width, height));
+    localPipDragStartRef.current = null;
+    setLocalPipDragging(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function onLocalPipPointerCancel(event: React.PointerEvent<HTMLDivElement>) {
+    localPipDragStartRef.current = null;
+    setLocalPipDragging(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  const alignLocalPipToCorner = useCallback(
+    (corner: PipCorner) => {
+      const { width, height } = getLocalPipSize(localPipRef.current);
+      setLocalPipPosition(getPipPositionForCorner(corner, width, height));
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (!mediaContext?.started || !showSelfVideo) return;
+    alignLocalPipToCorner(localPipCorner);
+  }, [alignLocalPipToCorner, localPipCorner, mediaContext?.portrait, mediaContext?.started, showSelfVideo]);
+
+  useEffect(() => {
+    if (!mediaContext?.started || !showSelfVideo) return;
+    const onResize = () => alignLocalPipToCorner(localPipCorner);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [alignLocalPipToCorner, localPipCorner, mediaContext?.started, showSelfVideo]);
+
   return (
     <div className="stage" onClick={() => showControls(val => !val)}>
       <Space />
       <video ref={remoteVideoRef} className={`remoteVideo ${remoteFit} ${dotClass === 'dotInCall' ? 'visible' : ''}`} autoPlay playsInline />
       
-      <div className={`localPip ${mediaContext?.portrait ? 'portrait' : ''} ${mediaContext?.started && showSelfVideo ? 'visible' : ''}`}>
-        <video ref={mediaContext?.myVideoRef} autoPlay playsInline muted />
+      <div
+        ref={localPipRef}
+        className={`localPip ${localPipDragging ? 'dragging' : ''} ${mediaContext?.portrait ? 'portrait' : ''} ${mediaContext?.started && showSelfVideo ? 'visible' : ''}`}
+        style={
+          {
+            left: `${localPipPosition.x}px`,
+            top: `${localPipPosition.y}px`,
+          } as React.CSSProperties
+        }
+        onClick={(event) => event.stopPropagation()}
+        onPointerDown={onLocalPipPointerDown}
+        onPointerMove={onLocalPipPointerMove}
+        onPointerUp={onLocalPipPointerUp}
+        onPointerCancel={onLocalPipPointerCancel}
+      >
+        <video ref={mediaContext?.myVideoRef} autoPlay playsInline muted draggable={false} />
       </div>
 
       <div className={`topBar`}>
@@ -576,7 +805,7 @@ export default function App() {
                 )}
                 onChange={v => {
                   if (!v) return;
-                  console.log(v, mediaContext.mics.find(i => i.groupId === v.groupId));
+                  // console.log(v, mediaContext.mics.find(i => i.groupId === v.groupId));
                   mediaContext.setMic(mediaContext.mics.find(i => i.groupId === v.groupId)!.deviceId);
                   applySink(v.deviceId);
                 }}
