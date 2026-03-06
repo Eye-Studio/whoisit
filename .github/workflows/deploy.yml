@@ -132,6 +132,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Upload deploy files
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ vars.SSH_HOST }}
+          username: ${{ vars.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ vars.SSH_PORT }}
+          source: "deploy/docker-compose.prod.yml,deploy/nginx.conf"
+          target: "${{ vars.SERVER_DIR }}"
+          strip_components: 1
+
       - name: Notify Telegram (deploy started)
         env:
           TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -159,7 +170,7 @@ jobs:
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ vars.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
+          username: ${{ vars.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
           port: ${{ vars.SSH_PORT }}
           script: |
@@ -173,13 +184,14 @@ jobs:
             GHCR_REPO=${{ vars.GHCR_REPO }}
             IMAGE_TAG=${{ needs.build-push.outputs.tag }}
 
-            APP_DOMAIN=${{ vars.APP_DOMAIN }}
-            FRONTEND_URL=https://${{ vars.APP_DOMAIN }}
-            AUTH_CALLBACK_BASE=https://${{ vars.APP_DOMAIN }}
+            PROJECT_WHOISIT_DOMAIN=${{ vars.PROJECT_WHOISIT_DOMAIN }}
+            PROJECT_WHOISIT_PORT=${{ vars.PROJECT_WHOISIT_PORT }}
+            FRONTEND_URL=https://${{ vars.PROJECT_WHOISIT_DOMAIN }}
+            AUTH_CALLBACK_BASE=https://${{ vars.PROJECT_WHOISIT_DOMAIN }}
             AUTH_STATE_SECRET=${{ secrets.AUTH_STATE_SECRET }}
 
             POSTGRES_DB=${{ vars.POSTGRES_DB }}
-            POSTGRES_USER=${{ secrets.POSTGRES_USER }}
+            POSTGRES_USER=${{ vars.POSTGRES_USER }}
             POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }}
 
             DATABASE_URL=${{ secrets.DATABASE_URL }}
@@ -192,145 +204,13 @@ jobs:
             YANDEX_CLIENT_ID=${{ secrets.OAUTH_YANDEX_CLIENT_ID }}
             YANDEX_CLIENT_SECRET=${{ secrets.OAUTH_YANDEX_SECRET }}
 
-            TURN_REALM=${{ vars.APP_DOMAIN }}
+            TURN_REALM=${{ vars.PROJECT_WHOISIT_DOMAIN }}
             TURN_SERVER_NAME=${{ vars.TURN_SERVER_NAME }}
             TURN_USERNAME=${{ secrets.TURN_USERNAME }}
             TURN_PASSWORD=${{ secrets.TURN_PASSWORD }}
             TURN_PORT=3478
             TURN_MIN_PORT=49152
             TURN_MAX_PORT=65535
-            EOF
-
-            # Ship compose and caddyfile (you can also git clone here; we inline for simplicity)
-            cat > docker-compose.prod.yml << 'EOF'
-            version: "3.9"
-            services:
-              coturn:
-                image: coturn/coturn:4.6
-                container_name: coturn
-                restart: unless-stopped
-                network_mode: "host"
-                command: >
-                  -n
-                  --log-file=stdout
-                  --min-port=${TURN_MIN_PORT:-49152}
-                  --max-port=${TURN_MAX_PORT:-65535}
-                  --listening-port=${TURN_PORT:-3478}
-                  --fingerprint
-                  --realm=${APP_DOMAIN}
-                  --server-name=${TURN_SERVER_NAME}
-                  --user=${TURN_USERNAME}:${TURN_PASSWORD}
-                  --lt-cred-mech
-                  --no-cli
-                  
-              postgres:
-                image: postgres:16
-                environment:
-                  POSTGRES_DB: ${POSTGRES_DB:-chat}
-                  POSTGRES_USER: ${POSTGRES_USER:-chat}
-                  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chat}
-                volumes:
-                  - pgdata:/var/lib/postgresql/data
-                restart: unless-stopped
-
-              backend:
-                image: ghcr.io/${GHCR_OWNER}/${GHCR_REPO}-backend:${IMAGE_TAG}
-                environment:
-                  PORT: 3000
-                  DATABASE_URL: ${DATABASE_URL}
-                  CORS_ORIGIN: ${FRONTEND_URL}
-                  FRONTEND_URL: ${FRONTEND_URL}
-                  AUTH_CALLBACK_BASE: ${AUTH_CALLBACK_BASE}
-                  AUTH_STATE_SECRET: ${AUTH_STATE_SECRET}
-                  REDIS_URL: ${REDIS_URL}
-                  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
-                  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
-                  VK_CLIENT_ID: ${VK_CLIENT_ID}
-                  VK_CLIENT_SECRET: ${VK_CLIENT_SECRET}
-                  YANDEX_CLIENT_ID: ${YANDEX_CLIENT_ID}
-                  YANDEX_CLIENT_SECRET: ${YANDEX_CLIENT_SECRET}
-                depends_on:
-                  - postgres
-                  - redis
-                restart: unless-stopped
-
-              frontend:
-                image: ghcr.io/${GHCR_OWNER}/${GHCR_REPO}-frontend:${IMAGE_TAG}
-                restart: unless-stopped
-                volumes:
-                  - /var/www/pub:/usr/share/nginx/html/pub
-
-              redis:
-                image: redis:7-alpine
-                container_name: redis
-                restart: unless-stopped
-                command: ["redis-server", "--appendonly", "yes"]
-                # ports:
-                #  - "6379:6379" # если наружу не надо — убери
-                volumes:
-                  - redis_data:/data
-                healthcheck:
-                  test: ["CMD", "redis-cli", "ping"]
-                  interval: 5s
-                  timeout: 3s
-                  retries: 20
-
-              caddy:
-                image: caddy:2-alpine
-                environment:
-                  APP_DOMAIN: ${APP_DOMAIN}
-                ports:
-                  - "80:80"
-                  - "443:443"
-                volumes:
-                  - ./Caddyfile:/etc/caddy/Caddyfile:ro
-                  - caddy_data:/data
-                  - caddy_config:/config
-                depends_on:
-                  - backend
-                  - frontend
-                restart: unless-stopped
-
-            volumes:
-              pgdata:
-              caddy_data:
-              caddy_config:
-              redis_data:
-            EOF
-
-            cat > Caddyfile << 'EOF'
-            {$APP_DOMAIN} {
-              encode gzip
-
-              @socketio {
-                path /socket.io/*
-              }
-              reverse_proxy @socketio backend:3000 {
-                transport http {
-                  versions 1.1
-                }
-              }
-
-              @api {
-                path /api/*
-              }
-              reverse_proxy @api backend:3000 {
-                transport http {
-                  versions 1.1
-                }
-              }
-
-              @auth {
-                path /auth/*
-              }
-              reverse_proxy @auth backend:3000 {
-                transport http {
-                  versions 1.1
-                }
-              }
-
-              reverse_proxy frontend:80
-            }
             EOF
 
             # Docker install (if server is really empty)
@@ -348,7 +228,9 @@ jobs:
             # Pull & up
             docker compose -f docker-compose.prod.yml --env-file .env pull
             docker compose -f docker-compose.prod.yml --env-file .env up -d
-            docker compose -f docker-compose.prod.yml --env-file .env up -d --force-recreate --no-deps caddy
+            docker compose -f docker-compose.prod.yml --env-file .env stop caddy || true
+            docker compose -f docker-compose.prod.yml --env-file .env rm -f caddy || true
+            docker compose -f docker-compose.prod.yml --env-file .env up -d --force-recreate --no-deps nginx
 
             # Migrations + seed
             docker compose -f docker-compose.prod.yml --env-file .env exec -T backend pnpm migrate:deploy || true
