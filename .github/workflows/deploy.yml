@@ -228,8 +228,6 @@ jobs:
             # Pull & up
             docker compose -f docker-compose.prod.yml --env-file .env pull
             docker compose -f docker-compose.prod.yml --env-file .env up -d
-            docker compose -f docker-compose.prod.yml --env-file .env stop caddy || true
-            docker compose -f docker-compose.prod.yml --env-file .env rm -f caddy || true
             docker compose -f docker-compose.prod.yml --env-file .env up -d --force-recreate --no-deps nginx
 
             # Migrations + seed
