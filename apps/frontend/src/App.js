@@ -245,12 +245,42 @@ export default function App() {
         setSinkId(deviceId);
     }
     const [silence, setSilence] = useState(true);
+    const [pipBusy, setPipBusy] = useState(false);
     useEffect(() => {
         if (status === 'in_call') {
             setSilence(!!remoteVideoRef.current?.muted);
             return;
         }
     }, [status]);
+    async function enterPictureInPictureWithFallback(video) {
+        const pipVideo = video;
+        pipVideo.disablePictureInPicture = false;
+        pipVideo.autoPictureInPicture = true;
+        const isWebkitPiP = typeof pipVideo.webkitSupportsPresentationMode === 'function' &&
+            pipVideo.webkitSupportsPresentationMode('picture-in-picture') &&
+            typeof pipVideo.webkitSetPresentationMode === 'function';
+        if (isWebkitPiP && pipVideo.webkitSetPresentationMode) {
+            pipVideo.webkitSetPresentationMode('picture-in-picture');
+            return;
+        }
+        if (typeof video.requestPictureInPicture !== 'function')
+            return;
+        if ('pictureInPictureEnabled' in document && !document.pictureInPictureEnabled)
+            return;
+        if (document.pictureInPictureElement === video)
+            return;
+        if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+            await new Promise((resolve) => {
+                const onReady = () => resolve();
+                video.addEventListener('loadeddata', onReady, { once: true });
+                setTimeout(resolve, 1000);
+            });
+        }
+        if (video.paused) {
+            await video.play().catch(() => { });
+        }
+        await video.requestPictureInPicture();
+    }
     useEffect(() => {
         mediaContext?.setOnVideoTrackChanged?.((newTrack) => {
             const pc = pcRef.current;
@@ -273,24 +303,7 @@ export default function App() {
     useEffect(() => {
         let pipRetryTimer = null;
         async function enterPictureInPicture(video) {
-            const pipVideo = video;
-            // Hint browser that this element is eligible for automatic PiP.
-            pipVideo.disablePictureInPicture = false;
-            pipVideo.autoPictureInPicture = true;
-            const isWebkitPiP = typeof pipVideo.webkitSupportsPresentationMode === 'function' &&
-                pipVideo.webkitSupportsPresentationMode('picture-in-picture') &&
-                typeof pipVideo.webkitSetPresentationMode === 'function';
-            if (isWebkitPiP && pipVideo.webkitSetPresentationMode) {
-                pipVideo.webkitSetPresentationMode('picture-in-picture');
-                return;
-            }
-            if (typeof video.requestPictureInPicture === 'function') {
-                if ('pictureInPictureEnabled' in document && !document.pictureInPictureEnabled)
-                    return;
-                if (document.pictureInPictureElement === video)
-                    return;
-                await video.requestPictureInPicture();
-            }
+            await enterPictureInPictureWithFallback(video);
         }
         async function exitPictureInPicture(video) {
             const pipVideo = video;
@@ -541,7 +554,21 @@ export default function App() {
                             mediaContext?.stop();
                             setStatus('idle');
                             setDate(Date.now());
-                        }, children: _jsx(Stop, { className: 'icon' }) })), mediaContext?.started && status === 'in_call' && (_jsx("button", { className: "kt-btn", onClick: () => setRemoteFit((v) => (v === 'cover' ? 'contain' : 'cover')), children: "\u26F6" })), mediaContext?.started && (_jsx("button", { className: "kt-btn", onClick: () => mediaContext.setMicEnabled(!mediaContext.micEnabled), children: mediaContext.micEnabled ? _jsx(Mic, { className: "icon" }) : _jsx(MicOff, { className: "icon" }) })), mediaContext?.started && (_jsxs("div", { className: 'column', children: [mediaContext.cameras.length > 2 && (_jsx(Select, { value: mediaContext.cameras.find(i => i.deviceId === mediaContext.currentCameraId) || mediaContext.cameras[0], values: mediaContext.cameras, Item: ({ item, selected, onClick }) => (_jsx("a", { href: "#", className: `block ${selected ? 'selected' : ''}`, onClick: onClick, children: item.label })), onChange: v => v && mediaContext.switchVideoDevice(v.deviceId), children: "..." })), _jsx("button", { className: "kt-btn", onClick: () => mediaContext.setCameraEnabled(!mediaContext.camEnabled), children: mediaContext.camEnabled ? _jsx(Camera, { className: "icon" }) : _jsx(CameraOff, { className: "icon" }) })] })), mediaContext?.started && (_jsxs("div", { className: 'column', children: [mediaContext.outputs.length > 2 && (_jsx(Select, { value: mediaContext.outputs.find(i => i.deviceId === sinkId) || mediaContext.outputs[0], values: mediaContext.outputs, Item: ({ item, selected, onClick }) => (_jsx("a", { href: "#", className: `block ${selected ? 'selected' : ''}`, onClick: onClick, children: item.label })), onChange: v => {
+                        }, children: _jsx(Stop, { className: 'icon' }) })), mediaContext?.started && status === 'in_call' && (_jsx("button", { className: "kt-btn", onClick: async () => {
+                            const remoteVideo = remoteVideoRef.current;
+                            if (!remoteVideo || pipBusy)
+                                return;
+                            setPipBusy(true);
+                            try {
+                                await enterPictureInPictureWithFallback(remoteVideo);
+                            }
+                            catch {
+                                // Keep silent in UI, user can retry.
+                            }
+                            finally {
+                                setPipBusy(false);
+                            }
+                        }, title: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C PiP", children: "PiP" })), mediaContext?.started && status === 'in_call' && (_jsx("button", { className: "kt-btn", onClick: () => setRemoteFit((v) => (v === 'cover' ? 'contain' : 'cover')), children: "\u26F6" })), mediaContext?.started && (_jsx("button", { className: "kt-btn", onClick: () => mediaContext.setMicEnabled(!mediaContext.micEnabled), children: mediaContext.micEnabled ? _jsx(Mic, { className: "icon" }) : _jsx(MicOff, { className: "icon" }) })), mediaContext?.started && (_jsxs("div", { className: 'column', children: [mediaContext.cameras.length > 2 && (_jsx(Select, { value: mediaContext.cameras.find(i => i.deviceId === mediaContext.currentCameraId) || mediaContext.cameras[0], values: mediaContext.cameras, Item: ({ item, selected, onClick }) => (_jsx("a", { href: "#", className: `block ${selected ? 'selected' : ''}`, onClick: onClick, children: item.label })), onChange: v => v && mediaContext.switchVideoDevice(v.deviceId), children: "..." })), _jsx("button", { className: "kt-btn", onClick: () => mediaContext.setCameraEnabled(!mediaContext.camEnabled), children: mediaContext.camEnabled ? _jsx(Camera, { className: "icon" }) : _jsx(CameraOff, { className: "icon" }) })] })), mediaContext?.started && (_jsxs("div", { className: 'column', children: [mediaContext.outputs.length > 2 && (_jsx(Select, { value: mediaContext.outputs.find(i => i.deviceId === sinkId) || mediaContext.outputs[0], values: mediaContext.outputs, Item: ({ item, selected, onClick }) => (_jsx("a", { href: "#", className: `block ${selected ? 'selected' : ''}`, onClick: onClick, children: item.label })), onChange: v => {
                                     if (!v)
                                         return;
                                     // console.log(v, mediaContext.mics.find(i => i.groupId === v.groupId));

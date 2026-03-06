@@ -335,6 +335,7 @@ export default function App() {
   }
 
   const [silence, setSilence] = useState(true);
+  const [pipBusy, setPipBusy] = useState(false);
 
   useEffect(() => {
     if (status === 'in_call') {
@@ -342,6 +343,45 @@ export default function App() {
       return;
     }
   }, [status]);
+
+  async function enterPictureInPictureWithFallback(video: HTMLVideoElement) {
+    const pipVideo = video as HTMLVideoElement & {
+      disablePictureInPicture?: boolean;
+      autoPictureInPicture?: boolean;
+      webkitSupportsPresentationMode?: (mode: string) => boolean;
+      webkitSetPresentationMode?: (mode: 'inline' | 'picture-in-picture' | 'fullscreen') => void;
+    };
+
+    pipVideo.disablePictureInPicture = false;
+    pipVideo.autoPictureInPicture = true;
+
+    const isWebkitPiP =
+      typeof pipVideo.webkitSupportsPresentationMode === 'function' &&
+      pipVideo.webkitSupportsPresentationMode('picture-in-picture') &&
+      typeof pipVideo.webkitSetPresentationMode === 'function';
+
+    if (isWebkitPiP && pipVideo.webkitSetPresentationMode) {
+      pipVideo.webkitSetPresentationMode('picture-in-picture');
+      return;
+    }
+
+    if (typeof video.requestPictureInPicture !== 'function') return;
+    if ('pictureInPictureEnabled' in document && !document.pictureInPictureEnabled) return;
+    if (document.pictureInPictureElement === video) return;
+
+    // Chrome may reject PiP if element is not in playing state yet.
+    if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      await new Promise<void>((resolve) => {
+        const onReady = () => resolve();
+        video.addEventListener('loadeddata', onReady, { once: true });
+        setTimeout(resolve, 1000);
+      });
+    }
+    if (video.paused) {
+      await video.play().catch(() => {});
+    }
+    await video.requestPictureInPicture();
+  }
 
   useEffect(() => {
     mediaContext?.setOnVideoTrackChanged?.((newTrack) => {
@@ -367,32 +407,7 @@ export default function App() {
     let pipRetryTimer: number | null = null;
 
     async function enterPictureInPicture(video: HTMLVideoElement) {
-      const pipVideo = video as HTMLVideoElement & {
-        disablePictureInPicture?: boolean;
-        autoPictureInPicture?: boolean;
-        webkitSupportsPresentationMode?: (mode: string) => boolean;
-        webkitSetPresentationMode?: (mode: 'inline' | 'picture-in-picture' | 'fullscreen') => void;
-      };
-
-      // Hint browser that this element is eligible for automatic PiP.
-      pipVideo.disablePictureInPicture = false;
-      pipVideo.autoPictureInPicture = true;
-
-      const isWebkitPiP =
-        typeof pipVideo.webkitSupportsPresentationMode === 'function' &&
-        pipVideo.webkitSupportsPresentationMode('picture-in-picture') &&
-        typeof pipVideo.webkitSetPresentationMode === 'function';
-
-      if (isWebkitPiP && pipVideo.webkitSetPresentationMode) {
-        pipVideo.webkitSetPresentationMode('picture-in-picture');
-        return;
-      }
-
-      if (typeof video.requestPictureInPicture === 'function') {
-        if ('pictureInPictureEnabled' in document && !document.pictureInPictureEnabled) return;
-        if (document.pictureInPictureElement === video) return;
-        await video.requestPictureInPicture();
-      }
+      await enterPictureInPictureWithFallback(video);
     }
 
     async function exitPictureInPicture(video: HTMLVideoElement) {
@@ -803,6 +818,27 @@ export default function App() {
             ▶▶
           </button>
         )} */}
+
+        {mediaContext?.started && status === 'in_call' && (
+          <button
+            className="kt-btn"
+            onClick={async () => {
+              const remoteVideo = remoteVideoRef.current;
+              if (!remoteVideo || pipBusy) return;
+              setPipBusy(true);
+              try {
+                await enterPictureInPictureWithFallback(remoteVideo);
+              } catch {
+                // Keep silent in UI, user can retry.
+              } finally {
+                setPipBusy(false);
+              }
+            }}
+            title="Открыть PiP"
+          >
+            PiP
+          </button>
+        )}
 
         {mediaContext?.started && status === 'in_call' && (
           <button className="kt-btn" onClick={() => setRemoteFit((v) => (v === 'cover' ? 'contain' : 'cover'))}>
