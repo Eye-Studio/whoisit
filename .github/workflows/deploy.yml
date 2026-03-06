@@ -158,7 +158,7 @@ jobs:
         run: |
           [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ] || [ -z "$MESSAGE_ID" ] && exit 0
           text="$(printf '%s\n%s\n%s\n%s\n%s' \
-            "⚪ <b>whoisit deploy</b>" \
+            "⚪ <b>Whoisit Project</b>" \
             "<b>Status:</b> Build finished, deploy started" \
             "<b>Started:</b> ${STARTED_AT}" \
             "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${COMMIT_TEXT}</a>" \
@@ -253,7 +253,7 @@ jobs:
         run: |
           [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ] || [ -z "$MESSAGE_ID" ] && exit 0
           text="$(printf '%s\n%s\n%s\n%s\n%s' \
-            "🟢 <b>whoisit deploy</b>" \
+            "🟢 <b>Whoisit Project</b>" \
             "<b>Status:</b> Deployed successfully" \
             "<b>Started:</b> ${STARTED_AT}" \
             "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${COMMIT_TEXT}</a>" \
@@ -277,7 +277,7 @@ jobs:
         run: |
           [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ] || [ -z "$MESSAGE_ID" ] && exit 0
           text="$(printf '%s\n%s\n%s\n%s\n%s' \
-            "🔴 <b>whoisit deploy</b>" \
+            "🔴 <b>Whoisit Project</b>" \
             "<b>Status:</b> Deploy failed" \
             "<b>Started:</b> ${STARTED_AT}" \
             "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
@@ -302,7 +302,7 @@ jobs:
         run: |
           [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ] || [ -z "$MESSAGE_ID" ] && exit 0
           text="$(printf '%s\n%s\n%s\n%s\n%s' \
-            "⚫ <b>whoisit deploy</b>" \
+            "⚫ <b>Whoisit Project</b>" \
             "<b>Status:</b> Deploy cancelled" \
             "<b>Started:</b> ${STARTED_AT}" \
             "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${COMMIT_TEXT}</a>" \
