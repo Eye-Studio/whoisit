@@ -277,13 +277,20 @@ export default function App() {
             // Hint browser that this element is eligible for automatic PiP.
             pipVideo.disablePictureInPicture = false;
             pipVideo.autoPictureInPicture = true;
-            if (typeof pipVideo.webkitSupportsPresentationMode === 'function' &&
+            const isWebkitPiP = typeof pipVideo.webkitSupportsPresentationMode === 'function' &&
                 pipVideo.webkitSupportsPresentationMode('picture-in-picture') &&
-                typeof pipVideo.webkitSetPresentationMode === 'function') {
+                typeof pipVideo.webkitSetPresentationMode === 'function';
+            if (isWebkitPiP && pipVideo.webkitSetPresentationMode) {
                 pipVideo.webkitSetPresentationMode('picture-in-picture');
                 return;
             }
             if (typeof video.requestPictureInPicture === 'function') {
+                // Chromium often rejects manual PiP requests when tab is already hidden.
+                // For non-WebKit engines in hidden state we rely on autoPictureInPicture.
+                if (document.visibilityState === 'hidden')
+                    return;
+                if ('pictureInPictureEnabled' in document && !document.pictureInPictureEnabled)
+                    return;
                 if (document.pictureInPictureElement === video)
                     return;
                 await video.requestPictureInPicture();
@@ -319,8 +326,13 @@ export default function App() {
             if (status === 'in_call' && document.visibilityState === 'hidden') {
                 tryEnterPip();
                 clearPipRetry();
-                // Some browsers reject PiP until playback state/user-activation is settled.
-                pipRetryTimer = window.setInterval(tryEnterPip, 1500);
+                const webkitVideo = remoteVideo;
+                const shouldRetry = typeof webkitVideo.webkitSupportsPresentationMode === 'function' &&
+                    webkitVideo.webkitSupportsPresentationMode('picture-in-picture');
+                if (shouldRetry) {
+                    // Safari occasionally needs delayed retries.
+                    pipRetryTimer = window.setInterval(tryEnterPip, 1500);
+                }
                 return;
             }
             clearPipRetry();
@@ -335,12 +347,22 @@ export default function App() {
             document.removeEventListener('visibilitychange', onVisibilityChange);
         };
     }, [status]);
+    useEffect(() => {
+        const remoteVideo = remoteVideoRef.current;
+        if (!remoteVideo)
+            return;
+        remoteVideo.disablePictureInPicture = false;
+        remoteVideo.autoPictureInPicture = true;
+    }, []);
     const [showSelfVideo, setShowSelfVideo] = useState(true);
     const localPipRef = useRef(null);
     const [localPipCorner, setLocalPipCorner] = useState('bottom-right');
     const [localPipPosition, setLocalPipPosition] = useState(() => getPipPositionForCorner('bottom-right', 160, 120));
     const [localPipDragging, setLocalPipDragging] = useState(false);
     const localPipDragStartRef = useRef(null);
+    const localPipMotionSamplesRef = useRef([]);
+    const localPipFlingThresholdPxPerMs = 0.9;
+    const localPipFlingProjectionMs = 180;
     const authProviders = [
         { id: 'yandex', label: 'Yandex' },
         { id: 'google', label: 'Google' },
@@ -428,6 +450,7 @@ export default function App() {
             pipX: localPipPosition.x,
             pipY: localPipPosition.y,
         };
+        localPipMotionSamplesRef.current = [{ x: event.clientX, y: event.clientY, t: performance.now() }];
         setLocalPipDragging(true);
         if (typeof event.currentTarget.setPointerCapture === 'function') {
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -450,23 +473,51 @@ export default function App() {
             x: Math.min(Math.max(nextX, minX), maxX),
             y: Math.min(Math.max(nextY, minY), maxY),
         });
+        const now = performance.now();
+        localPipMotionSamplesRef.current.push({ x: event.clientX, y: event.clientY, t: now });
+        localPipMotionSamplesRef.current = localPipMotionSamplesRef.current
+            .filter((sample) => now - sample.t <= 180)
+            .slice(-8);
     }
     function onLocalPipPointerUp(event) {
         if (!localPipDragging)
             return;
         const rect = localPipRef.current?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
         const { width, height } = getLocalPipSize(localPipRef.current);
-        const corner = pickNearestPipCorner(rect.left + rect.width / 2, rect.top + rect.height / 2, width, height);
+        const now = performance.now();
+        localPipMotionSamplesRef.current.push({ x: event.clientX, y: event.clientY, t: now });
+        localPipMotionSamplesRef.current = localPipMotionSamplesRef.current
+            .filter((sample) => now - sample.t <= 220)
+            .slice(-8);
+        const samples = localPipMotionSamplesRef.current;
+        const first = samples[0];
+        const last = samples[samples.length - 1];
+        const dt = Math.max(1, last.t - first.t);
+        const velocityX = (last.x - first.x) / dt;
+        const velocityY = (last.y - first.y) / dt;
+        const speed = Math.hypot(velocityX, velocityY);
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        const projectedCenterX = speed >= localPipFlingThresholdPxPerMs ? centerX + velocityX * localPipFlingProjectionMs : centerX;
+        const projectedCenterY = speed >= localPipFlingThresholdPxPerMs ? centerY + velocityY * localPipFlingProjectionMs : centerY;
+        const corner = pickNearestPipCorner(projectedCenterX, projectedCenterY, width, height);
         setLocalPipCorner(corner);
         setLocalPipPosition(getPipPositionForCorner(corner, width, height));
         localPipDragStartRef.current = null;
+        localPipMotionSamplesRef.current = [];
         setLocalPipDragging(false);
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
             event.currentTarget.releasePointerCapture(event.pointerId);
         }
     }
     function onLocalPipPointerCancel(event) {
+        const rect = localPipRef.current?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
+        const { width, height } = getLocalPipSize(localPipRef.current);
+        const corner = pickNearestPipCorner(rect.left + rect.width / 2, rect.top + rect.height / 2, width, height);
+        setLocalPipCorner(corner);
+        setLocalPipPosition(getPipPositionForCorner(corner, width, height));
         localPipDragStartRef.current = null;
+        localPipMotionSamplesRef.current = [];
         setLocalPipDragging(false);
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
             event.currentTarget.releasePointerCapture(event.pointerId);
