@@ -285,10 +285,6 @@ export default function App() {
                 return;
             }
             if (typeof video.requestPictureInPicture === 'function') {
-                // Chromium often rejects manual PiP requests when tab is already hidden.
-                // For non-WebKit engines in hidden state we rely on autoPictureInPicture.
-                if (document.visibilityState === 'hidden')
-                    return;
                 if ('pictureInPictureEnabled' in document && !document.pictureInPictureEnabled)
                     return;
                 if (document.pictureInPictureElement === video)
@@ -326,13 +322,9 @@ export default function App() {
             if (status === 'in_call' && document.visibilityState === 'hidden') {
                 tryEnterPip();
                 clearPipRetry();
-                const webkitVideo = remoteVideo;
-                const shouldRetry = typeof webkitVideo.webkitSupportsPresentationMode === 'function' &&
-                    webkitVideo.webkitSupportsPresentationMode('picture-in-picture');
-                if (shouldRetry) {
-                    // Safari occasionally needs delayed retries.
-                    pipRetryTimer = window.setInterval(tryEnterPip, 1500);
-                }
+                // Browsers differ on when PiP request becomes accepted after tab hide;
+                // keep retrying while hidden until one attempt succeeds.
+                pipRetryTimer = window.setInterval(tryEnterPip, 1500);
                 return;
             }
             clearPipRetry();
