@@ -28,6 +28,7 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TG_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          COMMIT_TEXT: ${{ github.event.head_commit.message }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           started_at="$(date -u +'%Y-%m-%d %H:%M:%S UTC')"
@@ -42,7 +43,7 @@ jobs:
             "⚪ <b>whoisit deploy</b>" \
             "<b>Status:</b> Build started" \
             "<b>Started:</b> ${started_at}" \
-            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
+            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${COMMIT_TEXT}</a>" \
             "<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>")"
 
           response="$(curl -sS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \
@@ -86,13 +87,14 @@ jobs:
           MESSAGE_ID: ${{ steps.telegram_start.outputs.message_id }}
           STARTED_AT: ${{ steps.telegram_start.outputs.started_at }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          COMMIT_TEXT: ${{ github.event.head_commit.message }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           text="$(printf '%s\n%s\n%s\n%s\n%s' \
             "🔴 <b>whoisit deploy</b>" \
             "<b>Status:</b> Build failed" \
             "<b>Started:</b> ${STARTED_AT}" \
-            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
+            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${COMMIT_TEXT}</a>" \
             "<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>")"
 
           curl -sS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/editMessageText" \
@@ -110,13 +112,14 @@ jobs:
           MESSAGE_ID: ${{ steps.telegram_start.outputs.message_id }}
           STARTED_AT: ${{ steps.telegram_start.outputs.started_at }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          COMMIT_TEXT: ${{ github.event.head_commit.message }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           text="$(printf '%s\n%s\n%s\n%s\n%s' \
             "⚫ <b>whoisit deploy</b>" \
             "<b>Status:</b> Build cancelled" \
             "<b>Started:</b> ${STARTED_AT}" \
-            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
+            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${COMMIT_TEXT}</a>" \
             "<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>")"
 
           curl -sS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/editMessageText" \
@@ -150,6 +153,7 @@ jobs:
           MESSAGE_ID: ${{ needs.build-push.outputs.telegram_message_id }}
           STARTED_AT: ${{ needs.build-push.outputs.started_at }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          COMMIT_TEXT: ${{ github.event.head_commit.message }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ] || [ -z "$MESSAGE_ID" ] && exit 0
@@ -157,7 +161,7 @@ jobs:
             "⚪ <b>whoisit deploy</b>" \
             "<b>Status:</b> Build finished, deploy started" \
             "<b>Started:</b> ${STARTED_AT}" \
-            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
+            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${COMMIT_TEXT}</a>" \
             "<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>")"
           curl -sS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/editMessageText" \
             -d "chat_id=${TG_CHAT_ID}" \
@@ -244,6 +248,7 @@ jobs:
           MESSAGE_ID: ${{ needs.build-push.outputs.telegram_message_id }}
           STARTED_AT: ${{ needs.build-push.outputs.started_at }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          COMMIT_TEXT: ${{ github.event.head_commit.message }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ] || [ -z "$MESSAGE_ID" ] && exit 0
@@ -251,7 +256,7 @@ jobs:
             "🟢 <b>whoisit deploy</b>" \
             "<b>Status:</b> Deployed successfully" \
             "<b>Started:</b> ${STARTED_AT}" \
-            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
+            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${COMMIT_TEXT}</a>" \
             "<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>")"
           curl -sS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/editMessageText" \
             -d "chat_id=${TG_CHAT_ID}" \
@@ -292,6 +297,7 @@ jobs:
           MESSAGE_ID: ${{ needs.build-push.outputs.telegram_message_id }}
           STARTED_AT: ${{ needs.build-push.outputs.started_at }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          COMMIT_TEXT: ${{ github.event.head_commit.message }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ] || [ -z "$MESSAGE_ID" ] && exit 0
@@ -299,7 +305,7 @@ jobs:
             "⚫ <b>whoisit deploy</b>" \
             "<b>Status:</b> Deploy cancelled" \
             "<b>Started:</b> ${STARTED_AT}" \
-            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${GITHUB_SHA}</a>" \
+            "<b>Commit:</b> <a href=\"${COMMIT_URL}\">${COMMIT_TEXT}</a>" \
             "<b>Pipeline:</b> <a href=\"${RUN_URL}\">open</a>")"
           curl -sS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/editMessageText" \
             -d "chat_id=${TG_CHAT_ID}" \
