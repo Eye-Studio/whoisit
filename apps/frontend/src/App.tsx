@@ -1,19 +1,20 @@
 import { FC, HTMLAttributes, PropsWithChildren, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { createPeerConnection, Role } from './webrtc';
+import Fab from '@mui/material/Fab';
+import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
+import StopRoundedIcon from '@mui/icons-material/StopRounded';
+import SkipNextRoundedIcon from '@mui/icons-material/SkipNextRounded';
+import FitScreenRoundedIcon from '@mui/icons-material/FitScreenRounded';
+import MicRoundedIcon from '@mui/icons-material/MicRounded';
+import MicOffRoundedIcon from '@mui/icons-material/MicOffRounded';
+import VideocamRoundedIcon from '@mui/icons-material/VideocamRounded';
+import VideocamOffRoundedIcon from '@mui/icons-material/VideocamOffRounded';
+import VolumeUpRoundedIcon from '@mui/icons-material/VolumeUpRounded';
+import VolumeOffRoundedIcon from '@mui/icons-material/VolumeOffRounded';
 
 import LogoSvg from './logo.svg?react';
 import { MediaContext } from './context/Media.provider';
-
-import Camera from './assets/camera-svgrepo-com.svg?react';
-import CameraOff from './assets/camera-slash-svgrepo-com.svg?react';
-import Mic from './assets/mic-svgrepo-com.svg?react';
-import MicOff from './assets/mic-off-svgrepo-com.svg?react';
-import Headphones from './assets/headphones-svgrepo-com.svg?react';
-import Sound from './assets/sound-loud-filled-svgrepo-com.svg?react';
-import SoundOff from './assets/sound-off-filled-svgrepo-com.svg?react';
-import Play from './assets/play-svgrepo-com.svg?react';
-import Stop from './assets/stop-svgrepo-com.svg?react';
 import { Space } from './components/space';
 
 type MatchFound = { peerId: string; role: Role };
@@ -29,6 +30,35 @@ type AuthResultMessage = {
   provider: string;
   userId: string;
 };
+
+const actionFabSx = {
+  width: 56,
+  height: 56,
+  minHeight: 56,
+  bgcolor: '#fff',
+  color: '#333',
+  opacity: 0.75,
+  boxShadow: 'none',
+  transition: 'transform .3s ease, opacity .3s ease, box-shadow .3s ease, filter .3s ease',
+  '& .MuiSvgIcon-root': {
+    fontSize: 28,
+  },
+  '&:hover': {
+    bgcolor: '#fff',
+    opacity: 1,
+    transform: 'translateY(-2px) scale(1.02)',
+    boxShadow: '0 10px 24px rgba(0,0,0,0.28)',
+  },
+  '&:active': {
+    transform: 'translateY(6px) scale(.99)',
+  },
+  '&.Mui-disabled': {
+    bgcolor: '#fff',
+    color: '#333',
+    opacity: 0.25,
+    boxShadow: 'none',
+  },
+} as const;
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || window.location.origin;
 const BACKEND_ORIGIN = new URL(BACKEND_URL, window.location.origin).origin;
@@ -115,6 +145,7 @@ export default function App() {
 
   const autoMatchRef = useRef(true);
   const joiningRef = useRef(false);
+  const reconnectAndJoinRef = useRef(false);
 
   async function safeJoin() {
     if (!socketRef.current) return;
@@ -155,6 +186,8 @@ export default function App() {
     const pc = createPeerConnection((remoteStream) => {
       if (remoteVideoRef.current) {
         remoteVideoRef.current.srcObject = remoteStream;
+        // Keep remote video autoplay-compatible in Chrome; user can unmute via UI button.
+        remoteVideoRef.current.muted = true;
         // На всякий — иногда autoplay тупит
         remoteVideoRef.current.play().catch(() => {});
       }
@@ -246,9 +279,11 @@ export default function App() {
   }
 
   function next() {
-    // cleanupPeer();
+    reconnectAndJoinRef.current = true;
+    autoMatchRef.current = false;
+    cleanupPeer();
+    setSocketId('');
     setDate(Date.now());
-    // socketRef.current?.emit('next');
   }
 
   const [date, setDate] = useState(Date.now());
@@ -267,9 +302,11 @@ export default function App() {
       setSocketReady(true);
       // console.log('[socket] connected', s.id);
 
-      // if (autoMatchRef.current) {
-      //   safeJoin();
-      // }
+      if (reconnectAndJoinRef.current) {
+        reconnectAndJoinRef.current = false;
+        autoMatchRef.current = true;
+        void safeJoin();
+      }
     });
 
     s.on('disconnect', () => {
@@ -377,9 +414,7 @@ export default function App() {
         setTimeout(resolve, 1000);
       });
     }
-    if (video.paused) {
-      await video.play().catch(() => {});
-    }
+    await video.play().catch(() => {});
     await video.requestPictureInPicture();
   }
 
@@ -455,9 +490,6 @@ export default function App() {
       }
 
       clearPipRetry();
-      if (document.visibilityState === 'visible') {
-        void exitPictureInPicture(remoteVideo).catch(() => {});
-      }
     };
 
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -475,6 +507,7 @@ export default function App() {
       autoPictureInPicture?: boolean;
     }) | null;
     if (!remoteVideo) return;
+    remoteVideo.muted = true;
     remoteVideo.disablePictureInPicture = false;
     remoteVideo.autoPictureInPicture = true;
   }, []);
@@ -727,14 +760,14 @@ export default function App() {
         <LogoSvg className={`logo ${controls ? 'visible' : ''} ${dotClass !== 'dotInCall' ? 'full' : ''}`} />
 
         <div className="topActions">
-          <button
+          {/* <button
             className={`authTrigger ${authUser ? 'userTrigger' : ''}`}
             onClick={() => setAuthOpen(true)}
             title={authUser ? 'Профиль' : 'Войти'}
             disabled={authLoading}
           >
             {authUser ? <span className="userIcon">👤</span> : 'Войти'}
-          </button>
+          </button> */}
           <div className={`statusDot ${controls ? 'visible' : ''} ${dotClass}`} title={status} />
         </div>
       </div>
@@ -798,58 +831,37 @@ export default function App() {
         </button> */}
 
         {status === 'idle' && (
-          <button className="kt-btn" onClick={() => safeJoin()}>
-            <Play className="icon" />
-          </button>
+          <Fab sx={actionFabSx} onClick={() => safeJoin()}>
+            <PlayArrowRoundedIcon />
+          </Fab>
         )}
         
         {status !== 'idle' && (
-          <button className="kt-btn" onClick={() => {
+          <Fab sx={actionFabSx} onClick={() => {
             mediaContext?.stop();
             setStatus('idle');
             setDate(Date.now());
           }}>
-            <Stop className='icon' />
-          </button>
-        )}
-
-        {/* {status === 'in_call' && (
-          <button className="kt-btn" onClick={() => next()}>
-            ▶▶
-          </button>
-        )} */}
-
-        {mediaContext?.started && status === 'in_call' && (
-          <button
-            className="kt-btn"
-            onClick={async () => {
-              const remoteVideo = remoteVideoRef.current;
-              if (!remoteVideo || pipBusy) return;
-              setPipBusy(true);
-              try {
-                await enterPictureInPictureWithFallback(remoteVideo);
-              } catch {
-                // Keep silent in UI, user can retry.
-              } finally {
-                setPipBusy(false);
-              }
-            }}
-            title="Открыть PiP"
-          >
-            PiP
-          </button>
+            <StopRoundedIcon />
+          </Fab>
         )}
 
         {mediaContext?.started && status === 'in_call' && (
-          <button className="kt-btn" onClick={() => setRemoteFit((v) => (v === 'cover' ? 'contain' : 'cover'))}>
-            ⛶
-          </button>
+          <Fab sx={actionFabSx} onClick={next} title="Next">
+            <SkipNextRoundedIcon />
+          </Fab>
+        )}
+
+        {mediaContext?.started && status === 'in_call' && (
+          <Fab sx={actionFabSx} onClick={() => setRemoteFit((v) => (v === 'cover' ? 'contain' : 'cover'))}>
+            <FitScreenRoundedIcon />
+          </Fab>
         )}
 
         {mediaContext?.started && (
-          <button className="kt-btn" onClick={() => mediaContext.setMicEnabled(!mediaContext.micEnabled)}>
-            {mediaContext.micEnabled ? <Mic className="icon" /> : <MicOff className="icon" />}
-          </button>
+          <Fab sx={actionFabSx} onClick={() => mediaContext.setMicEnabled(!mediaContext.micEnabled)}>
+            {mediaContext.micEnabled ? <MicRoundedIcon /> : <MicOffRoundedIcon />}
+          </Fab>
         )}
 
         {mediaContext?.started && (
@@ -869,9 +881,9 @@ export default function App() {
               </Select>
             )}
 
-            <button className="kt-btn" onClick={() => mediaContext.setCameraEnabled(!mediaContext.camEnabled)}>
-              {mediaContext.camEnabled ? <Camera className="icon" /> : <CameraOff className="icon" />}
-            </button>
+            <Fab sx={actionFabSx} onClick={() => mediaContext.setCameraEnabled(!mediaContext.camEnabled)}>
+              {mediaContext.camEnabled ? <VideocamRoundedIcon /> : <VideocamOffRoundedIcon />}
+            </Fab>
           </div>
         )}
 
@@ -897,14 +909,14 @@ export default function App() {
               </Select>
             )}
 
-            <button className="kt-btn" onClick={() => {
+            <Fab sx={actionFabSx} onClick={() => {
               if (remoteVideoRef?.current) {
                 setSilence(!remoteVideoRef.current.muted);
                 remoteVideoRef.current.muted = !remoteVideoRef.current.muted;
               }
             }}>
-              {!silence ? <Sound className="icon" /> : <SoundOff className="icon" />}
-            </button>
+              {!silence ? <VolumeUpRoundedIcon /> : <VolumeOffRoundedIcon />}
+            </Fab>
           </div>
         )}
 
