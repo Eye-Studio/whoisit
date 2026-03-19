@@ -179,6 +179,35 @@ export default function App() {
     setStatus('waiting');
   }
 
+  const [remoteMuted, setRemoteMuted] = useState(false);
+  const remoteMutedRef = useRef(false);
+
+  const syncRemoteMutedState = useCallback((muted: boolean) => {
+    remoteMutedRef.current = muted;
+    setRemoteMuted(muted);
+
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.muted = muted;
+    }
+  }, []);
+
+  const playRemoteVideo = useCallback(async (video: HTMLVideoElement) => {
+    video.muted = remoteMutedRef.current;
+
+    try {
+      await video.play();
+    } catch {
+      // If autoplay blocks audible playback, start muted and immediately restore the user's choice.
+      if (!remoteMutedRef.current) {
+        video.muted = true;
+        await video.play().catch(() => {});
+        video.muted = false;
+      }
+    } finally {
+      syncRemoteMutedState(video.muted);
+    }
+  }, [syncRemoteMutedState]);
+
   async function createPC() {
     const s = socketRef.current;
     if (!s) throw new Error('socket not ready');
@@ -186,10 +215,7 @@ export default function App() {
     const pc = createPeerConnection((remoteStream) => {
       if (remoteVideoRef.current) {
         remoteVideoRef.current.srcObject = remoteStream;
-        // Keep remote video autoplay-compatible in Chrome; user can unmute via UI button.
-        remoteVideoRef.current.muted = true;
-        // На всякий — иногда autoplay тупит
-        remoteVideoRef.current.play().catch(() => {});
+        void playRemoteVideo(remoteVideoRef.current);
       }
     });
 
@@ -371,15 +397,7 @@ export default function App() {
     setSinkId(deviceId);
   }
 
-  const [silence, setSilence] = useState(true);
   const [pipBusy, setPipBusy] = useState(false);
-
-  useEffect(() => {
-    if (status === 'in_call') {
-      setSilence(!!remoteVideoRef.current?.muted);
-      return;
-    }
-  }, [status]);
 
   async function enterPictureInPictureWithFallback(video: HTMLVideoElement) {
     const pipVideo = video as HTMLVideoElement & {
@@ -507,9 +525,17 @@ export default function App() {
       autoPictureInPicture?: boolean;
     }) | null;
     if (!remoteVideo) return;
-    remoteVideo.muted = true;
+
+    remoteVideo.muted = remoteMutedRef.current;
     remoteVideo.disablePictureInPicture = false;
     remoteVideo.autoPictureInPicture = true;
+
+    const syncFromElement = () => syncRemoteMutedState(remoteVideo.muted);
+    remoteVideo.addEventListener('volumechange', syncFromElement);
+
+    return () => {
+      remoteVideo.removeEventListener('volumechange', syncFromElement);
+    };
   }, []);
 
   const [showSelfVideo, setShowSelfVideo] = useState(true);
@@ -911,11 +937,11 @@ export default function App() {
 
             <Fab sx={actionFabSx} onClick={() => {
               if (remoteVideoRef?.current) {
-                setSilence(!remoteVideoRef.current.muted);
-                remoteVideoRef.current.muted = !remoteVideoRef.current.muted;
+                syncRemoteMutedState(!remoteMutedRef.current);
+                void remoteVideoRef.current.play().catch(() => {});
               }
             }}>
-              {!silence ? <VolumeUpRoundedIcon /> : <VolumeOffRoundedIcon />}
+              {!remoteMuted ? <VolumeUpRoundedIcon /> : <VolumeOffRoundedIcon />}
             </Fab>
           </div>
         )}
