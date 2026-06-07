@@ -4,6 +4,7 @@ import { createPeerConnection, Role } from './webrtc';
 import Fab from '@mui/material/Fab';
 import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import StopRoundedIcon from '@mui/icons-material/StopRounded';
+import CallEndRoundedIcon from '@mui/icons-material/CallEndRounded';
 import SkipNextRoundedIcon from '@mui/icons-material/SkipNextRounded';
 import FitScreenRoundedIcon from '@mui/icons-material/FitScreenRounded';
 import MicRoundedIcon from '@mui/icons-material/MicRounded';
@@ -71,6 +72,19 @@ type CurrentUserAccount = {
   avatarUrl?: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+const hangupFabSx = {
+  ...actionFabSx,
+  bgcolor: '#ff3b30',
+  color: '#fff',
+  opacity: 0.92,
+  '&:hover': {
+    bgcolor: '#ff453a',
+    opacity: 1,
+    transform: 'translateY(-2px) scale(1.02)',
+    boxShadow: '0 10px 24px rgba(255,59,48,0.34)',
+  },
 };
 
 type CurrentUser = {
@@ -1431,9 +1445,15 @@ export default function App() {
           </Fab>
         )}
         
-        {status !== 'idle' && (
+        {status !== 'idle' && callMode === 'roulette' && (
           <Fab sx={actionFabSx} onClick={stopCurrentCall}>
             <StopRoundedIcon />
+          </Fab>
+        )}
+
+        {status === 'in_call' && callMode === 'direct' && (
+          <Fab sx={hangupFabSx} onClick={stopCurrentCall} title="Завершить звонок">
+            <CallEndRoundedIcon />
           </Fab>
         )}
 
