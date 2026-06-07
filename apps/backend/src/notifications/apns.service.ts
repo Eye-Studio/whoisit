@@ -16,6 +16,16 @@ type ApnsPayload = {
   type?: string;
 };
 
+class ApnsSendError extends Error {
+  constructor(
+    readonly status: number,
+    readonly reason: string,
+    body: string,
+  ) {
+    super(`status=${status} reason=${reason || 'unknown'} body=${body}`);
+  }
+}
+
 @Injectable()
 export class ApnsService {
   private readonly logger = new Logger(ApnsService.name);
@@ -24,13 +34,27 @@ export class ApnsService {
   constructor(private prisma: PrismaService) {}
 
   async registerToken(userId: string, token: string) {
-    const normalized = token.replace(/[^a-fA-F0-9]/g, '').toLowerCase();
-    if (normalized.length < 32) return { ok: false };
+    const normalized = this.normalizeToken(token);
+    if (!normalized) return { ok: false };
 
     await this.prisma.iosPushToken.upsert({
       where: { token: normalized },
       create: { token: normalized, userId },
       update: { userId },
+    });
+
+    return { ok: true };
+  }
+
+  async unregisterToken(userId: string, token: string) {
+    const normalized = this.normalizeToken(token);
+    if (!normalized) return { ok: true };
+
+    await this.prisma.iosPushToken.deleteMany({
+      where: {
+        userId,
+        token: normalized,
+      },
     });
 
     return { ok: true };
@@ -57,7 +81,13 @@ export class ApnsService {
           },
           type: 'friend_request',
           url: `https://${process.env.PROJECT_WHOISIT_DOMAIN || 'whoisit.site'}/u/${senderShareId}`,
-        }).catch((error) => {
+        }).catch(async (error) => {
+          if (this.shouldDeleteToken(error)) {
+            await this.prisma.iosPushToken.deleteMany({ where: { token } });
+            this.logger.warn(`Removed invalid APNs token ${token.slice(0, 8)}…: ${String(error)}`);
+            return;
+          }
+
           this.logger.warn(`APNs send failed for token ${token.slice(0, 8)}…: ${String(error)}`);
         }),
       ),
@@ -95,7 +125,8 @@ export class ApnsService {
             resolve();
             return;
           }
-          reject(new Error(`status=${status} body=${Buffer.concat(chunks).toString('utf8')}`));
+          const body = Buffer.concat(chunks).toString('utf8');
+          reject(new ApnsSendError(status, this.getApnsReason(body), body));
         });
       });
       req.on('error', (error) => {
@@ -104,6 +135,30 @@ export class ApnsService {
       });
       req.end(JSON.stringify(payload));
     });
+  }
+
+  private normalizeToken(token: string) {
+    const normalized = token.replace(/[^a-fA-F0-9]/g, '').toLowerCase();
+    return normalized.length >= 32 ? normalized : null;
+  }
+
+  private getApnsReason(body: string) {
+    try {
+      const parsed = JSON.parse(body) as { reason?: string };
+      return parsed.reason || '';
+    } catch {
+      return '';
+    }
+  }
+
+  private shouldDeleteToken(error: unknown) {
+    if (!(error instanceof ApnsSendError)) return false;
+    return (
+      error.status === 410 ||
+      error.reason === 'Unregistered' ||
+      error.reason === 'BadDeviceToken' ||
+      error.reason === 'DeviceTokenNotForTopic'
+    );
   }
 
   private getProviderToken() {
