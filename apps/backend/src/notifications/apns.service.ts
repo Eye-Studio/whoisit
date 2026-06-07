@@ -62,6 +62,36 @@ export class ApnsService {
   }
 
   async notifyFriendRequest(receiverId: string, senderName: string, senderShareId: string) {
+    await this.notifyUser(receiverId, {
+      aps: {
+        alert: {
+          title: 'Новая заявка в друзья',
+          body: `${senderName} хочет добавить тебя в друзья`,
+        },
+        sound: 'default',
+        badge: 1,
+      },
+      type: 'friend_request',
+      url: this.profileUrl(senderShareId),
+    });
+  }
+
+  async notifyFriendRequestAccepted(receiverId: string, accepterName: string, accepterShareId: string) {
+    await this.notifyUser(receiverId, {
+      aps: {
+        alert: {
+          title: 'Заявка принята',
+          body: `${accepterName} теперь у тебя в друзьях`,
+        },
+        sound: 'default',
+        badge: 1,
+      },
+      type: 'friend_request_accepted',
+      url: this.profileUrl(accepterShareId),
+    });
+  }
+
+  private async notifyUser(receiverId: string, payload: ApnsPayload) {
     if (!this.isConfigured()) return;
 
     const tokens = await this.prisma.iosPushToken.findMany({
@@ -71,18 +101,7 @@ export class ApnsService {
 
     await Promise.all(
       tokens.map(({ token, environment }) =>
-        this.send(token, {
-          aps: {
-            alert: {
-              title: 'Новая заявка в друзья',
-              body: `${senderName} хочет добавить тебя в друзья`,
-            },
-            sound: 'default',
-            badge: 1,
-          },
-          type: 'friend_request',
-          url: `https://${process.env.PROJECT_WHOISIT_DOMAIN || 'whoisit.site'}/u/${senderShareId}`,
-        }, environment).catch(async (error) => {
+        this.send(token, payload, environment).catch(async (error) => {
           if (this.shouldDeleteToken(error)) {
             await this.prisma.iosPushToken.deleteMany({ where: { token } });
             this.logger.warn(`Removed invalid APNs token ${token.slice(0, 8)}…: ${String(error)}`);
@@ -93,6 +112,10 @@ export class ApnsService {
         }),
       ),
     );
+  }
+
+  private profileUrl(shareId: string) {
+    return `https://${process.env.PROJECT_WHOISIT_DOMAIN || 'whoisit.site'}/u/${shareId}`;
   }
 
   private async send(deviceToken: string, payload: ApnsPayload, environment: string) {

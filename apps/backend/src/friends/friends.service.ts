@@ -209,6 +209,18 @@ export class FriendsService {
       }),
     ]);
 
+    const receiver = await this.prisma.user.findUnique({
+      where: { id: request.receiverId },
+      select: this.publicUserSelect(),
+    });
+    if (receiver) {
+      await this.apnsService.notifyFriendRequestAccepted(
+        request.senderId,
+        this.getDisplayName(receiver),
+        receiver.shareId,
+      );
+    }
+
     return { ok: true };
   }
 
