@@ -691,7 +691,6 @@ export default function App() {
     { id: 'yandex', label: 'Yandex' },
     { id: 'google', label: 'Google' },
     { id: 'vk', label: 'VK' },
-    { id: 'facebook', label: 'Facebook' },
   ] as const;
 
   async function loadCurrentUser() {
