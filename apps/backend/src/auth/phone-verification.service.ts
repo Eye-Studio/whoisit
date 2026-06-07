@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, OnModuleDestroy, OnModuleInit, UnauthorizedException } from '@nestjs/common';
 import { createHash, randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
@@ -19,11 +19,24 @@ const VERIFICATION_TTL_MS = 10 * 60 * 1000;
 const TELEGRAM_CHAT_TOKEN_TTL_SECONDS = 10 * 60;
 
 @Injectable()
-export class PhoneVerificationService {
+export class PhoneVerificationService implements OnModuleInit, OnModuleDestroy {
+  private pollingAbortController?: AbortController;
+  private pollingOffset: number | undefined;
+
   constructor(
     private prisma: PrismaService,
     private redis: RedisService,
   ) {}
+
+  onModuleInit() {
+    if (process.env.TELEGRAM_UPDATES_MODE !== 'polling') return;
+    this.pollingAbortController = new AbortController();
+    void this.runTelegramPolling(this.pollingAbortController.signal);
+  }
+
+  onModuleDestroy() {
+    this.pollingAbortController?.abort();
+  }
 
   async start(userId: string | null, phoneNumber: string) {
     const normalizedPhone = this.normalizePhoneNumber(phoneNumber);
@@ -258,7 +271,7 @@ export class PhoneVerificationService {
     const token = process.env.TELEGRAM_APP_BOT_TOKEN;
     if (!token) return;
 
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -266,6 +279,78 @@ export class PhoneVerificationService {
         text,
         reply_markup: replyMarkup,
       }),
+    });
+    if (!res.ok) {
+      console.error('[telegram] sendMessage failed', await res.text());
+    }
+  }
+
+  private async runTelegramPolling(signal: AbortSignal) {
+    const token = process.env.TELEGRAM_APP_BOT_TOKEN;
+    if (!token) {
+      console.warn('[telegram] polling disabled: missing TELEGRAM_APP_BOT_TOKEN');
+      return;
+    }
+
+    console.log('[telegram] polling started');
+    await this.deleteTelegramWebhook(token);
+
+    while (!signal.aborted) {
+      try {
+        const updates = await this.getTelegramUpdates(token, signal);
+        for (const update of updates) {
+          this.pollingOffset = update.update_id + 1;
+          await this.handleTelegramUpdate(update);
+        }
+      } catch (error) {
+        if (signal.aborted) break;
+        console.error('[telegram] polling failed', error);
+        await this.delay(2000, signal);
+      }
+    }
+  }
+
+  private async deleteTelegramWebhook(token: string) {
+    const body = new URLSearchParams({ drop_pending_updates: 'false' });
+    const res = await fetch(`https://api.telegram.org/bot${token}/deleteWebhook`, {
+      method: 'POST',
+      body,
+    });
+    if (!res.ok) {
+      console.error('[telegram] deleteWebhook failed', await res.text());
+    }
+  }
+
+  private async getTelegramUpdates(token: string, signal: AbortSignal): Promise<Array<TelegramUpdate & { update_id: number }>> {
+    const params = new URLSearchParams({
+      timeout: '50',
+      allowed_updates: JSON.stringify(['message']),
+    });
+    if (this.pollingOffset !== undefined) {
+      params.set('offset', String(this.pollingOffset));
+    }
+
+    const res = await fetch(`https://api.telegram.org/bot${token}/getUpdates?${params.toString()}`, {
+      signal,
+    });
+    const json = await res.json();
+    if (!res.ok || !json.ok) {
+      throw new Error(JSON.stringify(json));
+    }
+    return json.result || [];
+  }
+
+  private delay(ms: number, signal: AbortSignal) {
+    return new Promise<void>((resolve) => {
+      const timeout = setTimeout(resolve, ms);
+      signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timeout);
+          resolve();
+        },
+        { once: true },
+      );
     });
   }
 }

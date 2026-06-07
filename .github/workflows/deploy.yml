@@ -210,6 +210,7 @@ jobs:
             TELEGRAM_APP_BOT_TOKEN=${{ secrets.TELEGRAM_APP_BOT_TOKEN }}
             TELEGRAM_BOT_USERNAME=${{ vars.TELEGRAM_BOT_USERNAME }}
             TELEGRAM_WEBHOOK_SECRET=${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+            TELEGRAM_UPDATES_MODE=polling
             PHONE_HASH_SECRET=${{ secrets.PHONE_HASH_SECRET }}
 
             TURN_REALM=${{ vars.PROJECT_WHOISIT_DOMAIN }}
@@ -245,7 +246,10 @@ jobs:
             set -a
             . ./.env
             set +a
-            if [ -n "${TELEGRAM_APP_BOT_TOKEN}" ] && [ -n "${TELEGRAM_WEBHOOK_SECRET}" ]; then
+            if [ -n "${TELEGRAM_APP_BOT_TOKEN}" ] && [ "${TELEGRAM_UPDATES_MODE}" = "polling" ]; then
+              curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_APP_BOT_TOKEN}/deleteWebhook" \
+                -d "drop_pending_updates=false"
+            elif [ -n "${TELEGRAM_APP_BOT_TOKEN}" ] && [ -n "${TELEGRAM_WEBHOOK_SECRET}" ]; then
               curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_APP_BOT_TOKEN}/setWebhook" \
                 -d "url=https://${PROJECT_WHOISIT_DOMAIN}/telegram/webhook" \
                 -d "secret_token=${TELEGRAM_WEBHOOK_SECRET}" \
