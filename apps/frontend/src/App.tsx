@@ -356,6 +356,7 @@ export default function App() {
   useEffect(() => {
     const s = io(BACKEND_URL, {
       autoConnect: true,
+      withCredentials: true,
       // transports: ['websocket'],
       reconnection: true,
     });
