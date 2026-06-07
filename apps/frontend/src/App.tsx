@@ -17,7 +17,7 @@ import LogoSvg from './logo.svg?react';
 import { MediaContext } from './context/Media.provider';
 import { Space } from './components/space';
 
-type MatchFound = { peerId: string; role: Role };
+type MatchFound = { peerId: string; role: Role; direct?: boolean };
 
 type SignalPayload =
   | { type: 'offer'; sdp: RTCSessionDescriptionInit }
@@ -166,6 +166,7 @@ export default function App() {
   const mediaContext = useContext(MediaContext);
 
   const [status, setStatus] = useState<'idle' | 'waiting' | 'in_call'>('idle');
+  const [callMode, setCallMode] = useState<'roulette' | 'direct'>('roulette');
   const [socketId, setSocketId] = useState<string>('');
   const [peerId, setPeerId] = useState<string>('');
   const [role, setRole] = useState<Role>('caller');
@@ -189,6 +190,7 @@ export default function App() {
     if (joiningRef.current) return;
     joiningRef.current = true;
     autoMatchRef.current = true;
+    setCallMode('roulette');
     try {
       await ensureLocalMedia();
       await join();
@@ -215,6 +217,17 @@ export default function App() {
     
     setPeerId('');
     setStatus('waiting');
+  }
+
+  function stopCurrentCall() {
+    if (outgoingCallId) {
+      socketRef.current?.emit('direct:cancel', { callId: outgoingCallId });
+      setOutgoingCallId(null);
+    }
+    mediaContext?.stop();
+    setStatus('idle');
+    setCallMode('roulette');
+    setDate(Date.now());
   }
 
   const [remoteMuted, setRemoteMuted] = useState(false);
@@ -279,11 +292,12 @@ export default function App() {
     return pc;
   }
 
-  async function handleMatch({ peerId, role }: MatchFound) {
+  async function handleMatch({ peerId, role, direct }: MatchFound) {
     // console.log('match:found', peerId, role);
     setPeerId(peerId);
     setRole(role);
     setStatus('in_call');
+    setCallMode(direct ? 'direct' : 'roulette');
 
     const pc = await createPC();
 
@@ -413,11 +427,13 @@ export default function App() {
     s.on('direct:declined', (data: { callId: string }) => {
       setOutgoingCallId((callId) => (callId === data.callId ? null : callId));
       setStatus('idle');
+      setCallMode('roulette');
       setAuthError('Друг отклонил звонок');
     });
     s.on('direct:unavailable', () => {
       setOutgoingCallId(null);
       setStatus('idle');
+      setCallMode('roulette');
       setAuthError('Друг сейчас недоступен для звонка');
     });
 
@@ -766,6 +782,7 @@ export default function App() {
     }
 
     autoMatchRef.current = false;
+    setCallMode('direct');
     setFriendsOpen(false);
     setAuthError(null);
     await ensureLocalMedia();
@@ -776,6 +793,7 @@ export default function App() {
     const socket = socketRef.current;
     if (!socket || !incomingCall) return;
     autoMatchRef.current = false;
+    setCallMode('direct');
     await ensureLocalMedia();
     socket.emit('direct:accept', { callId: incomingCall.callId });
     setIncomingCall(null);
@@ -1356,7 +1374,8 @@ export default function App() {
 
       {outgoingCallId && status === 'waiting' && (
         <div className="outgoingCallToast">
-          Звоним другу...
+          <span>Звоним другу...</span>
+          <button onClick={stopCurrentCall}>Отменить</button>
         </div>
       )}
       
@@ -1376,23 +1395,19 @@ export default function App() {
           🎲
         </button> */}
 
-        {status === 'idle' && (
+        {status === 'idle' && !outgoingCallId && (
           <Fab sx={actionFabSx} onClick={() => safeJoin()}>
             <PlayArrowRoundedIcon />
           </Fab>
         )}
         
         {status !== 'idle' && (
-          <Fab sx={actionFabSx} onClick={() => {
-            mediaContext?.stop();
-            setStatus('idle');
-            setDate(Date.now());
-          }}>
+          <Fab sx={actionFabSx} onClick={stopCurrentCall}>
             <StopRoundedIcon />
           </Fab>
         )}
 
-        {mediaContext?.started && status === 'in_call' && (
+        {mediaContext?.started && status === 'in_call' && callMode === 'roulette' && (
           <Fab sx={actionFabSx} onClick={next} title="Next">
             <SkipNextRoundedIcon />
           </Fab>
@@ -1404,13 +1419,13 @@ export default function App() {
           </Fab>
         )}
 
-        {mediaContext?.started && (
+        {mediaContext?.started && status === 'in_call' && (
           <Fab sx={actionFabSx} onClick={() => mediaContext.setMicEnabled(!mediaContext.micEnabled)}>
             {mediaContext.micEnabled ? <MicRoundedIcon /> : <MicOffRoundedIcon />}
           </Fab>
         )}
 
-        {mediaContext?.started && (
+        {mediaContext?.started && status === 'in_call' && (
           <div className='column'>
             {mediaContext.cameras.length > 2 && (
               <Select
@@ -1433,7 +1448,7 @@ export default function App() {
           </div>
         )}
 
-        {mediaContext?.started && (
+        {mediaContext?.started && status === 'in_call' && (
           <div className='column'>
             {mediaContext.outputs.length > 2 && (
               <Select

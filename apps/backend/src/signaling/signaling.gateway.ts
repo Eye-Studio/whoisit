@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -33,6 +34,8 @@ type DirectCall = {
   },
 })
 export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnect {
+  private readonly logger = new Logger(SignalingGateway.name);
+
   @WebSocketServer()
   private io!: Server;
 
@@ -200,6 +203,9 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
     const calleeSockets = this.socketsByUserId.get(friendId) || new Set<string>();
     const voipTokenCount = await this.prisma.iosVoipPushToken.count({ where: { userId: friendId } });
+    this.logger.log(
+      `direct:call caller=${callerUserId} friend=${friendId} onlineSockets=${calleeSockets.size} voipTokens=${voipTokenCount}`,
+    );
     if (!calleeSockets.size && voipTokenCount === 0) {
       socket.emit('direct:unavailable', { reason: 'offline' });
       return;
@@ -219,6 +225,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       calleeUserId: friendId,
     };
     this.directCalls.set(call.id, call);
+    this.logger.log(`direct:call created callId=${call.id} callerSocket=${socket.id}`);
 
     socket.emit('direct:outgoing', { callId: call.id, friendId });
     if (caller) {

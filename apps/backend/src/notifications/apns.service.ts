@@ -140,6 +140,7 @@ export class ApnsService {
       where: { userId: receiverId },
       select: { token: true, environment: true },
     });
+    this.logger.log(`Sending incoming call VoIP push callId=${callId} receiver=${receiverId} tokens=${tokens.length}`);
 
     await Promise.all(
       tokens.map(({ token, environment }) =>
@@ -150,7 +151,9 @@ export class ApnsService {
           type: 'incoming_call',
           callId,
           caller,
-        }, environment, 'voip').catch(async (error) => {
+        }, environment, 'voip').then(() => {
+          this.logger.log(`APNs VoIP sent token=${token.slice(0, 8)}… env=${environment} callId=${callId}`);
+        }).catch(async (error) => {
           if (this.shouldDeleteToken(error)) {
             await this.prisma.iosVoipPushToken.deleteMany({ where: { token } });
             this.logger.warn(`Removed invalid APNs VoIP token ${token.slice(0, 8)}…: ${String(error)}`);
