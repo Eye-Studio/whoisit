@@ -206,7 +206,7 @@ export default function App() {
     return mediaContext?.streamRef.current!;
   }
 
-  function cleanupPeer() {
+  function cleanupPeer(nextStatus: 'idle' | 'waiting' = 'waiting') {
     try {
       pcRef.current?.close();
     } catch {}
@@ -215,16 +215,29 @@ export default function App() {
 
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
     
+    peerIdRef.current = '';
     setPeerId('');
-    setStatus('waiting');
+    setStatus(nextStatus);
   }
 
   function stopCurrentCall() {
+    autoMatchRef.current = false;
+
+    if (peerIdRef.current) {
+      socketRef.current?.emit('signal', {
+        to: peerIdRef.current,
+        payload: { type: 'hangup' },
+      });
+    }
+
     if (outgoingCallId) {
       socketRef.current?.emit('direct:cancel', { callId: outgoingCallId });
-      setOutgoingCallId(null);
     }
+
+    cleanupPeer('idle');
     mediaContext?.stop();
+    setOutgoingCallId(null);
+    setIncomingCall(null);
     setStatus('idle');
     setCallMode('roulette');
     setDate(Date.now());
@@ -340,7 +353,13 @@ export default function App() {
     }
 
     if (payload.type === 'hangup') {
-      cleanupPeer();
+      if (callMode === 'roulette' && autoMatchRef.current) {
+        cleanupPeer('waiting');
+      } else {
+        cleanupPeer('idle');
+        mediaContext?.stop();
+        setCallMode('roulette');
+      }
     }
   }
 
@@ -359,7 +378,7 @@ export default function App() {
   function next() {
     reconnectAndJoinRef.current = true;
     autoMatchRef.current = false;
-    cleanupPeer();
+    cleanupPeer('waiting');
     setSocketId('');
     setDate(Date.now());
   }
@@ -402,12 +421,13 @@ export default function App() {
     s.on('match:found', (data: MatchFound) => void handleMatch(data));
     s.on('signal', (data: { from: string; payload: SignalPayload }) => void handleSignal(data.from, data.payload));
     s.on('peer:ended', () => {
-      cleanupPeer()
-
       if (autoMatchRef.current) {
+        cleanupPeer('waiting');
         safeJoin();
       } else {
-        setStatus('idle');
+        cleanupPeer('idle');
+        mediaContext?.stop();
+        setCallMode('roulette');
       }
     });
     s.on('direct:incoming', (data: IncomingDirectCall) => {
@@ -416,6 +436,9 @@ export default function App() {
     s.on('direct:cancelled', (data: { callId: string }) => {
       setIncomingCall((call) => (call?.callId === data.callId ? null : call));
       setOutgoingCallId((callId) => (callId === data.callId ? null : callId));
+      cleanupPeer('idle');
+      mediaContext?.stop();
+      setCallMode('roulette');
     });
     s.on('direct:outgoing', (data: { callId: string }) => {
       setOutgoingCallId(data.callId);
@@ -426,12 +449,16 @@ export default function App() {
     });
     s.on('direct:declined', (data: { callId: string }) => {
       setOutgoingCallId((callId) => (callId === data.callId ? null : callId));
+      cleanupPeer('idle');
+      mediaContext?.stop();
       setStatus('idle');
       setCallMode('roulette');
       setAuthError('Друг отклонил звонок');
     });
     s.on('direct:unavailable', () => {
       setOutgoingCallId(null);
+      cleanupPeer('idle');
+      mediaContext?.stop();
       setStatus('idle');
       setCallMode('roulette');
       setAuthError('Друг сейчас недоступен для звонка');
@@ -1380,7 +1407,10 @@ export default function App() {
       )}
       
 
-      <div className={`controls ${controls ? 'visible' : ''}`} onClick={e => e.stopPropagation()}>
+      <div
+        className={`controls ${controls && !(callMode === 'direct' && status === 'waiting') ? 'visible' : ''}`}
+        onClick={e => e.stopPropagation()}
+      >
         {/* <button
           onClick={async () => {
             await ensureLocalMedia();
@@ -1395,7 +1425,7 @@ export default function App() {
           🎲
         </button> */}
 
-        {status === 'idle' && !outgoingCallId && (
+        {status === 'idle' && !outgoingCallId && callMode === 'roulette' && (
           <Fab sx={actionFabSx} onClick={() => safeJoin()}>
             <PlayArrowRoundedIcon />
           </Fab>
