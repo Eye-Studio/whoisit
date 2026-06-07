@@ -198,7 +198,7 @@ export class PhoneVerificationService implements OnModuleInit, OnModuleDestroy {
 
     const existingPhoneUser = await this.prisma.user.findUnique({
       where: { phoneNumberHash },
-      select: { id: true },
+      select: { id: true, shareId: true },
     });
 
     if (verification.userId && existingPhoneUser && existingPhoneUser.id !== verification.userId) {
@@ -217,7 +217,7 @@ export class PhoneVerificationService implements OnModuleInit, OnModuleDestroy {
             telegramUserId: String(telegramUserId),
             telegramChatId: String(chatId),
           },
-          select: { id: true },
+          select: { id: true, shareId: true },
         }))) ||
       existingPhoneUser ||
       (await this.prisma.user.create({
@@ -228,7 +228,7 @@ export class PhoneVerificationService implements OnModuleInit, OnModuleDestroy {
           telegramUserId: String(telegramUserId),
           telegramChatId: String(chatId),
         },
-        select: { id: true },
+        select: { id: true, shareId: true },
       }));
 
     await this.prisma.phoneVerification.update({
@@ -240,8 +240,12 @@ export class PhoneVerificationService implements OnModuleInit, OnModuleDestroy {
     });
     await this.redis.raw.del(this.getTelegramChatTokenKey(chatId));
 
+    const profileUrl = this.getProfileUrl(user.shareId);
     await this.sendTelegramMessage(chatId, 'Готово, номер привязан к Кто Там.', {
       remove_keyboard: true,
+    });
+    await this.sendTelegramMessage(chatId, 'Открой свой профиль по кнопке ниже.', {
+      inline_keyboard: [[{ text: 'Открыть профиль', url: profileUrl }]],
     });
   }
 
@@ -265,6 +269,11 @@ export class PhoneVerificationService implements OnModuleInit, OnModuleDestroy {
 
   private getTelegramChatTokenKey(chatId: number) {
     return `telegram-phone-verification:${chatId}`;
+  }
+
+  private getProfileUrl(shareId: string) {
+    const base = process.env.AUTH_CALLBACK_BASE || 'https://whoisit.site';
+    return `${base.replace(/\/$/, '')}/u/${shareId}`;
   }
 
   private async sendTelegramMessage(chatId: number, text: string, replyMarkup?: Record<string, unknown>) {

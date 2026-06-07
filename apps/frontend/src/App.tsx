@@ -713,8 +713,15 @@ export default function App() {
     }
   }
 
+  async function loadCurrentUserWithRetry() {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await loadCurrentUser();
+      if (attempt < 2) await new Promise((resolve) => window.setTimeout(resolve, 350));
+    }
+  }
+
   async function applyAuthResult() {
-    await loadCurrentUser();
+    await loadCurrentUserWithRetry();
     await loadSocialData();
     if (profileShareId) await loadSharedProfile(profileShareId);
     setAuthOpen(false);
@@ -881,7 +888,7 @@ export default function App() {
 
     const json = (await res.json()) as PhoneVerificationStart;
     setPhoneToken(json.token);
-    setPhoneHint(`Жду контакт в Telegram. Номер заканчивается на ${json.phoneLast4}.`);
+    setPhoneHint(`Жду контакт в Telegram. После подтверждения бот пришлет ссылку на профиль. Номер заканчивается на ${json.phoneLast4}.`);
     if (json.telegramUrl) window.open(json.telegramUrl, '_blank', 'noopener,noreferrer');
   }
 
@@ -924,7 +931,7 @@ export default function App() {
       return;
     }
 
-    setPhoneHint(`Жду контакт в Telegram. Номер заканчивается на ${status.phoneLast4}.`);
+    setPhoneHint(`Жду контакт в Telegram. После подтверждения бот пришлет ссылку на профиль. Номер заканчивается на ${status.phoneLast4}.`);
   }
 
   async function copyShareLink() {
