@@ -109,11 +109,6 @@ type SentFriendRequest = {
   createdAt: string;
 };
 
-type ContactMatch = {
-  user: PublicUser;
-  friendshipStatus: FriendshipStatus;
-};
-
 type PhoneVerificationStart = {
   token: string;
   telegramUrl?: string | null;
@@ -423,8 +418,6 @@ export default function App() {
   const [friends, setFriends] = useState<PublicUser[]>([]);
   const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
   const [sentFriendRequests, setSentFriendRequests] = useState<SentFriendRequest[]>([]);
-  const [contactsHint, setContactsHint] = useState<string | null>(null);
-  const [contactMatches, setContactMatches] = useState<ContactMatch[]>([]);
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [profileOverlayOpen, setProfileOverlayOpen] = useState(false);
   const [viewedProfile, setViewedProfile] = useState<PublicUser | null>(null);
@@ -711,11 +704,6 @@ export default function App() {
     const json = await res.json();
     const nextStatus = json.friendshipStatus || 'outgoing_pending';
     if (viewedProfile?.id === user.id) setViewedProfileStatus(nextStatus);
-    setContactMatches((matches) =>
-      matches.map((match) =>
-        match.user.id === user.id ? { ...match, friendshipStatus: nextStatus } : match,
-      ),
-    );
     await loadSocialData();
   }
 
@@ -726,58 +714,6 @@ export default function App() {
     });
     if (!res.ok) return;
     await loadSocialData();
-  }
-
-  async function lookupContactsFromBrowser() {
-    setContactsHint(null);
-
-    type ContactPicker = {
-      getProperties?: () => Promise<string[]>;
-      select?: (
-        properties: string[],
-        options?: { multiple?: boolean },
-      ) => Promise<Array<{ tel?: string[] }>>;
-    };
-
-    const contactsApi = (navigator as Navigator & { contacts?: ContactPicker }).contacts;
-    if (!contactsApi?.select) {
-      setContactsHint('В этом браузере доступ к контактам недоступен. Показываю друзей и заявки.');
-      return;
-    }
-
-    try {
-      const supported = contactsApi.getProperties ? await contactsApi.getProperties() : ['tel'];
-      if (!supported.includes('tel')) {
-        setContactsHint('Браузер не дает прочитать телефоны контактов.');
-        return;
-      }
-
-      const picked = await contactsApi.select(['tel'], { multiple: true });
-      const phoneNumbers = picked.flatMap((contact) => contact.tel || []);
-      if (phoneNumbers.length === 0) {
-        setContactsHint('Контакты не выбраны.');
-        return;
-      }
-
-      const res = await fetch(`${BACKEND_URL}/api/contacts/lookup`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phoneNumbers }),
-      });
-
-      if (!res.ok) {
-        setContactsHint('Не удалось сверить контакты.');
-        return;
-      }
-
-      const json = await res.json();
-      const contacts = (json.contacts || []) as ContactMatch[];
-      setContactMatches(contacts.filter((match) => match.friendshipStatus !== 'friends'));
-      setContactsHint(contacts.length === 0 ? 'Среди выбранных контактов никого не нашел.' : null);
-    } catch {
-      setContactsHint('Контакты не выбраны или доступ закрыт.');
-    }
   }
 
   async function startPhoneVerification() {
@@ -1283,32 +1219,6 @@ export default function App() {
                 ))}
               </div>
 
-              <div className="socialSection">
-                <div className="socialTitle">Контакты</div>
-                <button className="contactLookup" onClick={() => void lookupContactsFromBrowser()}>
-                  Найти знакомых из контактов
-                </button>
-                {contactsHint && <div className="authHint">{contactsHint}</div>}
-                {contactMatches.length === 0 && !contactsHint && (
-                  <div className="emptyText">Разреши доступ к контактам, и тут появятся пользователи Кто Там.</div>
-                )}
-                {contactMatches.map((match) => (
-                  <div className="personRow" key={match.user.id}>
-                    <div className="personAvatar">{getUserInitial(match.user)}</div>
-                    <div className="personInfo">
-                      <div>{getUserName(match.user)}</div>
-                      <span>{match.friendshipStatus === 'outgoing_pending' ? 'Заявка уже отправлена' : 'Есть аккаунт'}</span>
-                    </div>
-                    <button
-                      className="miniAction"
-                      onClick={() => void sendFriendRequestTo(match.user)}
-                      disabled={match.friendshipStatus === 'outgoing_pending'}
-                    >
-                      +
-                    </button>
-                  </div>
-                ))}
-              </div>
             </div>
           </div>
         </div>

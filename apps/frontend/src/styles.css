@@ -609,7 +609,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .phoneSubmit,
 .phoneCheck,
 .friendCta,
-.contactLookup,
 .shareBox button,
 .miniAction {
   border: 0;
@@ -632,17 +631,9 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   background: rgba(29,155,240,0.16);
 }
 
-.contactLookup {
-  min-height: 44px;
-  border-radius: 13px;
-  color: #08111f;
-  background: #fff;
-}
-
 .phoneSubmit:hover,
 .phoneCheck:hover,
 .friendCta:hover,
-.contactLookup:hover,
 .shareBox button:hover,
 .miniAction:hover {
   transform: translateY(-1px);
