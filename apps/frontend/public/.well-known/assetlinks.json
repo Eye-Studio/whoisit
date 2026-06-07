@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ru.net.whoisit",
+      "sha256_cert_fingerprints": [
+        "DD:73:78:9C:98:79:99:D5:AA:0B:A3:46:A2:66:0E:9B:A6:A5:35:88:15:28:7C:AB:0B:0F:13:04:69:99:6E:89",
+        "F1:26:41:13:FC:F2:80:AC:9F:74:60:3C:18:F5:2F:FA:35:11:32:7B:B1:42:B1:C2:45:CC:BC:87:C2:3C:54:F7"
+      ]
+    }
+  }
+]

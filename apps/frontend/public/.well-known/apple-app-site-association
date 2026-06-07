@@ -1,0 +1,11 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "7YAKNTR4V3.eye.whoisit",
+        "paths": ["*"]
+      }
+    ]
+  }
+}

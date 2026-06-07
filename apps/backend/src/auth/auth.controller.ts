@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
   Param,
@@ -9,6 +10,7 @@ import {
   Res,
   UnauthorizedException,
 } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { getProviderName } from './auth.providers';
@@ -21,6 +23,24 @@ export class AuthController {
     private sessionService: SessionService,
   ) {}
 
+  @Get('ios/:provider')
+  async iosAuth(
+    @Param('provider') providerParam: string,
+    @Res() res: Response,
+  ) {
+    const provider = getProviderName(providerParam);
+    if (!provider) throw new BadRequestException('Unknown provider');
+
+    const state = this.buildIosState();
+    if (provider === 'vk') {
+      const pkce = this.authService.createVkPkce();
+      res.setHeader('Set-Cookie', this.authService.buildVkPkceCookie(pkce.verifier));
+      return res.redirect(this.authService.getAuthUrl(provider, state, pkce.challenge));
+    }
+
+    return res.redirect(this.authService.getAuthUrl(provider, state));
+  }
+
   @Get(':provider')
   async auth(
     @Param('provider') providerParam: string,
@@ -32,6 +52,15 @@ export class AuthController {
     if (!provider) throw new BadRequestException('Unknown provider');
 
     if (query.error) {
+      if (this.isIosState(query.state as string | undefined)) {
+        return res.redirect(
+          this.buildIosRedirect({
+            ok: false,
+            provider,
+            error: query.error,
+          }),
+        );
+      }
       return res.status(400).json({ error: query.error, description: query.error_description });
     }
 
@@ -57,9 +86,23 @@ export class AuthController {
       vkVerifier,
       query.device_id as string | undefined,
     );
-    await this.sessionService.createSession(res, result.userId);
+    const mobileCode = this.isIosState(query.state as string | undefined)
+      ? await this.sessionService.createMobileAuthCode(result.userId)
+      : await this.sessionService.createSession(res, result.userId);
     if (provider === 'vk') {
       res.append('Set-Cookie', this.authService.clearVkPkceCookie());
+    }
+
+    if (this.isIosState(query.state as string | undefined)) {
+      return res.redirect(
+        this.buildIosRedirect({
+          ok: true,
+          provider,
+          userId: result.userId,
+          isNewUser: result.isNewUser,
+          code: mobileCode,
+        }),
+      );
     }
 
     const frontendUrl = process.env.FRONTEND_URL;
@@ -97,6 +140,27 @@ export class AuthController {
   </body>
 </html>`);
   }
+
+  private buildIosState() {
+    return `ios:${randomUUID()}`;
+  }
+
+  private isIosState(state?: string) {
+    return typeof state === 'string' && state.startsWith('ios:');
+  }
+
+  private buildIosRedirect(params: Record<string, string | boolean | undefined>) {
+    const scheme = process.env.IOS_OAUTH_REDIRECT_SCHEME || 'whoisit';
+    const url = new URL(`${scheme}://oauth`);
+    url.searchParams.set('cookieName', this.sessionService.getCookieName());
+
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined) continue;
+      url.searchParams.set(key, String(value));
+    }
+
+    return url.toString();
+  }
 }
 
 @Controller('api')
@@ -119,5 +183,16 @@ export class ApiUserController {
   async logout(@Req() req: Request, @Res() res: Response) {
     await this.sessionService.destroySession(req, res);
     return res.json({ ok: true });
+  }
+
+  @Post('mobile-session')
+  async createMobileSession(@Body('code') code: string) {
+    if (!code) throw new BadRequestException('Missing code');
+    const sid = await this.sessionService.consumeMobileAuthCode(code);
+    if (!sid) throw new UnauthorizedException();
+    return {
+      sid,
+      cookieName: this.sessionService.getCookieName(),
+    };
   }
 }

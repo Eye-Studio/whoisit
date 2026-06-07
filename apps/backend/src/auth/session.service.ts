@@ -10,12 +10,19 @@ type SessionPayload = {
 const SESSION_COOKIE_NAME = process.env.SESSION_COOKIE_NAME || 'whoisit_sid';
 const SESSION_TTL_SECONDS = Number(process.env.SESSION_TTL_SECONDS || 0);
 const PERSISTENT_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365 * 10;
+const MOBILE_AUTH_CODE_TTL_SECONDS = 10 * 60;
 
 @Injectable()
 export class SessionService {
   constructor(private redis: RedisService) {}
 
   async createSession(res: Response, userId: string) {
+    const sid = await this.createSessionId(userId);
+    res.setHeader('Set-Cookie', this.buildCookie(sid));
+    return sid;
+  }
+
+  async createSessionId(userId: string) {
     const sid = randomUUID();
     const key = this.getKey(sid);
     const payload: SessionPayload = { userId };
@@ -24,7 +31,36 @@ export class SessionService {
     } else {
       await this.redis.raw.set(key, JSON.stringify(payload));
     }
-    res.setHeader('Set-Cookie', this.buildCookie(sid));
+    return sid;
+  }
+
+  getCookieName() {
+    return SESSION_COOKIE_NAME;
+  }
+
+  async createMobileAuthCode(userId: string) {
+    const code = randomUUID();
+    await this.redis.raw.set(
+      this.getMobileAuthCodeKey(code),
+      JSON.stringify({ userId } satisfies SessionPayload),
+      'EX',
+      MOBILE_AUTH_CODE_TTL_SECONDS,
+    );
+    return code;
+  }
+
+  async consumeMobileAuthCode(code: string) {
+    const key = this.getMobileAuthCodeKey(code);
+    const raw = await this.redis.raw.get(key);
+    if (!raw) return null;
+    await this.redis.raw.del(key);
+
+    try {
+      const parsed = JSON.parse(raw) as SessionPayload;
+      return this.createSessionId(parsed.userId);
+    } catch {
+      return null;
+    }
   }
 
   async destroySession(req: Request, res: Response) {
@@ -62,6 +98,10 @@ export class SessionService {
 
   private getKey(sessionId: string) {
     return `session:${sessionId}`;
+  }
+
+  private getMobileAuthCodeKey(code: string) {
+    return `mobile-auth:${code}`;
   }
 
   private buildCookie(value: string, maxAge = SESSION_TTL_SECONDS) {
