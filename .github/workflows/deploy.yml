@@ -242,6 +242,16 @@ jobs:
             docker compose -f docker-compose.prod.yml --env-file .env exec -T backend pnpm migrate:deploy
             # docker compose -f docker-compose.prod.yml --env-file .env exec -T backend pnpm seed || true
 
+            set -a
+            . ./.env
+            set +a
+            if [ -n "${TELEGRAM_APP_BOT_TOKEN}" ] && [ -n "${TELEGRAM_WEBHOOK_SECRET}" ]; then
+              curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_APP_BOT_TOKEN}/setWebhook" \
+                -d "url=https://${PROJECT_WHOISIT_DOMAIN}/telegram/webhook" \
+                -d "secret_token=${TELEGRAM_WEBHOOK_SECRET}" \
+                -d "drop_pending_updates=false"
+            fi
+
             docker compose -f docker-compose.prod.yml --env-file .env ps
 
       - name: Notify Telegram (deployed)
