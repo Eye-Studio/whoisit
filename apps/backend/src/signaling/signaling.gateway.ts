@@ -137,6 +137,28 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     return this.isUserInActiveCall(userId) || this.isUserInPendingDirectCall(userId);
   }
 
+  private async notifyBusyMissedCall(
+    receiverId: string,
+    callId: string,
+    caller: Awaited<ReturnType<SignalingGateway['getPublicUser']>>,
+  ) {
+    if (!caller) return;
+    await this.apnsService.notifyMissedCall(receiverId, callId, caller);
+    for (const calleeSocketId of this.socketsByUserId.get(receiverId) || []) {
+      this.io.to(calleeSocketId).emit('direct:missed', {
+        callId,
+        from: caller,
+      });
+    }
+  }
+
+  private getPublicUser(userId: string) {
+    return this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, shareId: true, displayName: true, email: true, phoneLast4: true, avatarUrl: true },
+    });
+  }
+
   private cancelDirectCallsForSocket(socketId: string) {
     for (const [callId, call] of this.directCalls) {
       if (call.callerSocketId !== socketId && !this.socketsByUserId.get(call.calleeUserId)?.has(socketId)) {
@@ -223,7 +245,16 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       return;
     }
 
-    if (this.isUserBusy(callerUserId) || this.isUserBusy(friendId)) {
+    const caller = await this.getPublicUser(callerUserId);
+
+    if (this.isUserBusy(callerUserId)) {
+      socket.emit('direct:unavailable', { reason: 'busy' });
+      return;
+    }
+
+    if (this.isUserBusy(friendId)) {
+      const callId = randomUUID();
+      await this.notifyBusyMissedCall(friendId, callId, caller);
       socket.emit('direct:unavailable', { reason: 'busy' });
       return;
     }
@@ -241,10 +272,6 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.removeFromWaiting(socket.id);
     this.endCall(socket.id);
 
-    const caller = await this.prisma.user.findUnique({
-      where: { id: callerUserId },
-      select: { id: true, shareId: true, displayName: true, email: true, phoneLast4: true, avatarUrl: true },
-    });
     const call: DirectCall = {
       id: randomUUID(),
       callerSocketId: socket.id,
