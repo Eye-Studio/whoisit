@@ -115,6 +115,28 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     return Boolean(friendship);
   }
 
+  private isSocketInCall(socketId: string) {
+    return this.peerBySocket.has(socketId);
+  }
+
+  private isUserInActiveCall(userId: string) {
+    for (const socketId of this.socketsByUserId.get(userId) || []) {
+      if (this.isSocketInCall(socketId)) return true;
+    }
+    return false;
+  }
+
+  private isUserInPendingDirectCall(userId: string) {
+    for (const call of this.directCalls.values()) {
+      if (call.callerUserId === userId || call.calleeUserId === userId) return true;
+    }
+    return false;
+  }
+
+  private isUserBusy(userId: string) {
+    return this.isUserInActiveCall(userId) || this.isUserInPendingDirectCall(userId);
+  }
+
   private cancelDirectCallsForSocket(socketId: string) {
     for (const [callId, call] of this.directCalls) {
       if (call.callerSocketId !== socketId && !this.socketsByUserId.get(call.calleeUserId)?.has(socketId)) {
@@ -198,6 +220,11 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
     if (!(await this.areFriends(callerUserId, friendId))) {
       socket.emit('direct:unavailable', { reason: 'not_friends' });
+      return;
+    }
+
+    if (this.isUserBusy(callerUserId) || this.isUserBusy(friendId)) {
+      socket.emit('direct:unavailable', { reason: 'busy' });
       return;
     }
 

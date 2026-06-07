@@ -20,12 +20,21 @@ export class AuthService {
   constructor(private prisma: PrismaService) {}
 
   async getUserById(id: string) {
-    return this.prisma.user.findUnique({
+    const user = await this.prisma.user.findUnique({
       where: { id },
       include: {
         accounts: true,
       },
     });
+    if (!user) return null;
+
+    const accountIdentity = this.getAccountIdentity(user.accounts);
+    return {
+      ...user,
+      email: user.email || accountIdentity.email,
+      displayName: user.displayName || accountIdentity.name,
+      avatarUrl: user.avatarUrl || accountIdentity.avatarUrl,
+    };
   }
 
   getAuthUrl(provider: ProviderName, state?: string, vkChallenge?: string) {
@@ -129,6 +138,16 @@ export class AuthService {
         throw new BadRequestException('Phone number is already linked to another user');
       }
 
+      const userUpdate: Record<string, unknown> = {};
+      if (!existingAccount.user.email && profile.email) userUpdate.email = profile.email;
+      if (!existingAccount.user.displayName && profile.name) userUpdate.displayName = profile.name;
+      if (!existingAccount.user.avatarUrl && profile.avatarUrl) userUpdate.avatarUrl = profile.avatarUrl;
+      if (verifiedPhoneHash) {
+        userUpdate.phoneNumberHash = verifiedPhoneHash;
+        userUpdate.phoneLast4 = verifiedPhone!.slice(-4);
+        userUpdate.phoneVerifiedAt = new Date();
+      }
+
       await this.prisma.$transaction([
         this.prisma.oAuthAccount.update({
           where: { id: existingAccount.id },
@@ -138,15 +157,11 @@ export class AuthService {
             avatarUrl: profile.avatarUrl,
           },
         }),
-        ...(verifiedPhoneHash
+        ...(Object.keys(userUpdate).length > 0
           ? [
               this.prisma.user.update({
                 where: { id: existingAccount.userId },
-                data: {
-                  phoneNumberHash: verifiedPhoneHash,
-                  phoneLast4: verifiedPhone!.slice(-4),
-                  phoneVerifiedAt: new Date(),
-                },
+                data: userUpdate,
               }),
             ]
           : []),
@@ -357,15 +372,48 @@ export class AuthService {
     });
     const json = await res.json();
     if (!res.ok || json.error) throw new BadRequestException(json.error || json);
-    const vkUser = json.user;
-    if (!vkUser?.user_id) throw new BadRequestException('VK user id missing');
+    const vkUser = json.user || json.response?.user || json.response || json;
+    const providerUserId = vkUser?.user_id || vkUser?.id || token.providerUserId;
+    if (!providerUserId) throw new BadRequestException('VK user id missing');
+    const name =
+      this.compactName(vkUser.first_name, vkUser.last_name) ||
+      this.cleanString(vkUser.name) ||
+      this.cleanString(vkUser.display_name) ||
+      this.cleanString(vkUser.screen_name) ||
+      `VK ID ${providerUserId}`;
     return {
-      providerUserId: String(vkUser.user_id),
+      providerUserId: String(providerUserId),
       email: vkUser.email || token.email,
-      name: `${vkUser.first_name || ''} ${vkUser.last_name || ''}`.trim() || undefined,
-      avatarUrl: vkUser.avatar,
+      name,
+      avatarUrl: vkUser.avatar || vkUser.photo_200 || vkUser.photo_max_orig || vkUser.picture,
       phoneNumber: vkUser.phone,
       phoneNumberVerified: Boolean(vkUser.phone),
+    };
+  }
+
+  private compactName(firstName?: string, lastName?: string) {
+    return this.cleanString([firstName, lastName].filter(Boolean).join(' '));
+  }
+
+  private cleanString(value?: string) {
+    const trimmed = value?.trim();
+    return trimmed || undefined;
+  }
+
+  private getAccountIdentity(
+    accounts: Array<{ provider: string; providerUserId: string; email: string | null; name: string | null; avatarUrl: string | null }>,
+  ) {
+    const namedAccount = accounts.find((account) => this.cleanString(account.name || undefined));
+    const emailAccount = accounts.find((account) => this.cleanString(account.email || undefined));
+    const avatarAccount = accounts.find((account) => this.cleanString(account.avatarUrl || undefined));
+    const vkAccount = accounts.find((account) => account.provider === 'vk');
+
+    return {
+      name:
+        this.cleanString(namedAccount?.name || undefined) ||
+        (vkAccount ? `VK ID ${vkAccount.providerUserId}` : undefined),
+      email: this.cleanString(emailAccount?.email || undefined),
+      avatarUrl: this.cleanString(avatarAccount?.avatarUrl || undefined),
     };
   }
 

@@ -12,6 +12,16 @@ type PublicUser = {
   phoneLast4: string | null;
 };
 
+type PublicUserRecord = PublicUser & {
+  accounts?: Array<{
+    provider: string;
+    providerUserId: string;
+    email: string | null;
+    name: string | null;
+    avatarUrl: string | null;
+  }>;
+};
+
 @Injectable()
 export class FriendsService {
   constructor(
@@ -27,7 +37,7 @@ export class FriendsService {
     if (!profile) throw new NotFoundException('Profile not found');
 
     return {
-      profile,
+      profile: this.toPublicUser(profile),
       friendshipStatus: await this.getFriendshipStatus(viewerId, profile.id),
     };
   }
@@ -86,7 +96,8 @@ export class FriendsService {
         select: this.publicUserSelect(),
       });
       if (sender) {
-        await this.apnsService.notifyFriendRequest(receiver.id, this.getDisplayName(sender), sender.shareId);
+        const publicSender = this.toPublicUser(sender);
+        await this.apnsService.notifyFriendRequest(receiver.id, this.getDisplayName(publicSender), publicSender.shareId);
       }
     }
 
@@ -104,7 +115,7 @@ export class FriendsService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return { friends: friendships.map((friendship) => friendship.friend) };
+    return { friends: friendships.map((friendship) => this.toPublicUser(friendship.friend)) };
   }
 
   async listIncomingRequests(userId: string) {
@@ -134,7 +145,16 @@ export class FriendsService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return { requests, sentRequests };
+    return {
+      requests: requests.map((request) => ({
+        ...request,
+        sender: this.toPublicUser(request.sender),
+      })),
+      sentRequests: sentRequests.map((request) => ({
+        ...request,
+        receiver: this.toPublicUser(request.receiver),
+      })),
+    };
   }
 
   async lookupContacts(userId: string, phoneNumbers: string[]) {
@@ -161,7 +181,7 @@ export class FriendsService {
 
     const contacts = await Promise.all(
       users.map(async (user) => ({
-        user,
+        user: this.toPublicUser(user),
         friendshipStatus: await this.getFriendshipStatus(userId, user.id),
       })),
     );
@@ -214,10 +234,11 @@ export class FriendsService {
       select: this.publicUserSelect(),
     });
     if (receiver) {
+      const publicReceiver = this.toPublicUser(receiver);
       await this.apnsService.notifyFriendRequestAccepted(
         request.senderId,
-        this.getDisplayName(receiver),
-        receiver.shareId,
+        this.getDisplayName(publicReceiver),
+        publicReceiver.shareId,
       );
     }
 
@@ -286,7 +307,7 @@ export class FriendsService {
     return Boolean(friendship);
   }
 
-  private publicUserSelect(): Record<keyof PublicUser, true> {
+  private publicUserSelect() {
     return {
       id: true,
       shareId: true,
@@ -294,11 +315,49 @@ export class FriendsService {
       email: true,
       avatarUrl: true,
       phoneLast4: true,
+      accounts: {
+        select: {
+          provider: true,
+          providerUserId: true,
+          email: true,
+          name: true,
+          avatarUrl: true,
+        },
+      },
     };
   }
 
   private getDisplayName(user: PublicUser) {
     return user.displayName || user.email || (user.phoneLast4 ? `Пользователь •••• ${user.phoneLast4}` : 'Пользователь Кто Там');
+  }
+
+  private toPublicUser(user: PublicUserRecord): PublicUser {
+    const { accounts = [], ...publicUser } = user;
+    const identity = this.getAccountIdentity(accounts);
+    return {
+      ...publicUser,
+      email: publicUser.email || identity.email || null,
+      displayName: publicUser.displayName || identity.name || null,
+      avatarUrl: publicUser.avatarUrl || identity.avatarUrl || null,
+    };
+  }
+
+  private getAccountIdentity(accounts: NonNullable<PublicUserRecord['accounts']>) {
+    const namedAccount = accounts.find((account) => this.cleanString(account.name));
+    const emailAccount = accounts.find((account) => this.cleanString(account.email));
+    const avatarAccount = accounts.find((account) => this.cleanString(account.avatarUrl));
+    const vkAccount = accounts.find((account) => account.provider === 'vk');
+
+    return {
+      name: this.cleanString(namedAccount?.name) || (vkAccount ? `VK ID ${vkAccount.providerUserId}` : null),
+      email: this.cleanString(emailAccount?.email),
+      avatarUrl: this.cleanString(avatarAccount?.avatarUrl),
+    };
+  }
+
+  private cleanString(value?: string | null) {
+    const trimmed = value?.trim();
+    return trimmed || null;
   }
 
   private normalizePhoneNumber(value: string) {

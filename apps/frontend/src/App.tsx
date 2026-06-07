@@ -1222,7 +1222,7 @@ export default function App() {
             {authUser && (
               <div className="profilePanel">
                 <div className="profileHero">
-                  <div className="profileAvatar">{getUserInitial(authUser)}</div>
+                  <UserAvatar user={authUser} className="profileAvatar" />
                   <div>
                     <div className="profileName">{getUserName(authUser)}</div>
                     <div className="profileMeta">
@@ -1243,7 +1243,7 @@ export default function App() {
                   {friendRequests.length === 0 && <div className="emptyText">Пока пусто</div>}
                   {friendRequests.map((request) => (
                     <div className="personRow" key={request.id}>
-                      <div className="personAvatar">{getUserInitial(request.sender)}</div>
+                      <UserAvatar user={request.sender} />
                       <div className="personInfo">
                         <div>{getUserName(request.sender)}</div>
                         <span>{request.sender.email || 'Хочет добавить тебя'}</span>
@@ -1257,7 +1257,7 @@ export default function App() {
                       <div className="socialSubtitle">Отправленные</div>
                       {sentFriendRequests.map((request) => (
                         <div className="personRow" key={request.id}>
-                          <div className="personAvatar">{getUserInitial(request.receiver)}</div>
+                          <UserAvatar user={request.receiver} />
                           <div className="personInfo">
                             <div>{getUserName(request.receiver)}</div>
                             <span>Ждем подтверждения</span>
@@ -1273,7 +1273,7 @@ export default function App() {
                   {friends.length === 0 && <div className="emptyText">Добавь первого по ссылке</div>}
                   {friends.map((friend) => (
                     <div className="personRow" key={friend.id}>
-                      <div className="personAvatar">{getUserInitial(friend)}</div>
+                      <UserAvatar user={friend} />
                       <div className="personInfo">
                         <div>{getUserName(friend)}</div>
                         <span>{friend.email || (friend.phoneLast4 ? `•••• ${friend.phoneLast4}` : 'Друг')}</span>
@@ -1311,7 +1311,7 @@ export default function App() {
                 {friendRequests.length === 0 && <div className="emptyText">Новых заявок нет</div>}
                 {friendRequests.map((request) => (
                   <div className="personRow" key={request.id}>
-                    <div className="personAvatar">{getUserInitial(request.sender)}</div>
+                    <UserAvatar user={request.sender} />
                     <div className="personInfo">
                       <div>{getUserName(request.sender)}</div>
                       <span>{request.sender.email || 'Хочет добавить тебя'}</span>
@@ -1325,7 +1325,7 @@ export default function App() {
                     <div className="socialSubtitle">Отправленные</div>
                     {sentFriendRequests.map((request) => (
                       <div className="personRow" key={request.id}>
-                        <div className="personAvatar">{getUserInitial(request.receiver)}</div>
+                        <UserAvatar user={request.receiver} />
                         <div className="personInfo">
                           <div>{getUserName(request.receiver)}</div>
                           <span>Ждем подтверждения</span>
@@ -1341,7 +1341,7 @@ export default function App() {
                 {friends.length === 0 && <div className="emptyText">Друзей пока нет</div>}
                 {friends.map((friend) => (
                   <div className="personRow" key={friend.id}>
-                    <div className="personAvatar">{getUserInitial(friend)}</div>
+                    <UserAvatar user={friend} />
                     <div className="personInfo">
                       <div>{getUserName(friend)}</div>
                       <span>{friend.email || (friend.phoneLast4 ? `•••• ${friend.phoneLast4}` : 'Друг')}</span>
@@ -1378,7 +1378,7 @@ export default function App() {
             {!profileLoading && authUser && viewedProfile && (
               <div className="profilePanel">
                 <div className="profileHero">
-                  <div className="profileAvatar">{getUserInitial(viewedProfile)}</div>
+                  <UserAvatar user={viewedProfile} className="profileAvatar" />
                   <div>
                     <div className="profileName">{getUserName(viewedProfile)}</div>
                     <div className="profileMeta">
@@ -1403,7 +1403,7 @@ export default function App() {
 
       {incomingCall && (
         <div className="incomingCallToast">
-          <div className="personAvatar">{getUserInitial(incomingCall.from)}</div>
+          <UserAvatar user={incomingCall.from} />
           <div className="incomingCallInfo">
             <b>{getUserName(incomingCall.from)}</b>
             <span>Звонит тебе</span>
@@ -1595,6 +1595,20 @@ function getUserName(user: Pick<PublicUser, 'displayName' | 'email' | 'phoneLast
 
 function getUserInitial(user: Pick<PublicUser, 'displayName' | 'email' | 'phoneLast4'>) {
   return getUserName(user).trim().slice(0, 1).toUpperCase();
+}
+
+function UserAvatar({
+  user,
+  className = 'personAvatar',
+}: {
+  user: Pick<PublicUser, 'displayName' | 'email' | 'phoneLast4' | 'avatarUrl'>;
+  className?: string;
+}) {
+  return (
+    <span className={className}>
+      {user.avatarUrl ? <img src={user.avatarUrl} alt="" loading="lazy" referrerPolicy="no-referrer" /> : getUserInitial(user)}
+    </span>
+  );
 }
 
 function getFriendshipActionLabel(status: FriendshipStatus) {
