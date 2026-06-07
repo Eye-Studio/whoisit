@@ -1070,21 +1070,19 @@ export default function App() {
           >
             {authUser ? <span className="userIcon">👤</span> : 'Войти'}
           </button>
-          <button
-            className="friendsTrigger"
-            onClick={() => {
-              if (!authUser) {
-                setAuthOpen(true);
-                return;
-              }
-              setFriendsOpen(true);
-              void loadSocialData();
-            }}
-            title="Друзья"
-          >
-            <span>👥</span>
-            {friendRequests.length > 0 && <b>{Math.min(friendRequests.length, 9)}</b>}
-          </button>
+          {authUser && (
+            <button
+              className="friendsTrigger"
+              onClick={() => {
+                setFriendsOpen(true);
+                void loadSocialData();
+              }}
+              title="Друзья"
+            >
+              <span>👥</span>
+              {friendRequests.length > 0 && <b>{Math.min(friendRequests.length, 9)}</b>}
+            </button>
+          )}
           <div className={`statusDot ${controls ? 'visible' : ''} ${dotClass}`} title={status} />
         </div>
       </div>
