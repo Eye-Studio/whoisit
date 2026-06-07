@@ -212,6 +212,11 @@ jobs:
             TELEGRAM_WEBHOOK_SECRET=${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
             TELEGRAM_UPDATES_MODE=polling
             PHONE_HASH_SECRET=${{ secrets.PHONE_HASH_SECRET }}
+            APNS_TEAM_ID=${{ secrets.APNS_TEAM_ID }}
+            APNS_KEY_ID=${{ secrets.APNS_KEY_ID }}
+            APNS_BUNDLE_ID=${{ secrets.APNS_BUNDLE_ID }}
+            APNS_PRIVATE_KEY_BASE64=${{ secrets.APNS_PRIVATE_KEY_BASE64 }}
+            APNS_ENV=${{ vars.APNS_ENV }}
 
             TURN_REALM=${{ vars.PROJECT_WHOISIT_DOMAIN }}
             TURN_SERVER_NAME=${{ vars.TURN_SERVER_NAME }}

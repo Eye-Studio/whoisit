@@ -1,0 +1,19 @@
+import { Body, Controller, Post, Req, UnauthorizedException } from '@nestjs/common';
+import { Request } from 'express';
+import { SessionService } from '../auth/session.service';
+import { ApnsService } from './apns.service';
+
+@Controller('api/notifications')
+export class NotificationsController {
+  constructor(
+    private sessionService: SessionService,
+    private apnsService: ApnsService,
+  ) {}
+
+  @Post('ios-token')
+  async registerIosToken(@Body('token') token: string | undefined, @Req() req: Request) {
+    const userId = await this.sessionService.getUserId(req);
+    if (!userId) throw new UnauthorizedException();
+    return this.apnsService.registerToken(userId, token || '');
+  }
+}

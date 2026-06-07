@@ -20,12 +20,24 @@ model User {
   telegramChatId     String?
   accounts           OAuthAccount[]
   phoneVerifications PhoneVerification[]
+  iosPushTokens      IosPushToken[]
   sentFriendRequests FriendRequest[]     @relation("FriendRequestSender")
   receivedFriendRequests FriendRequest[] @relation("FriendRequestReceiver")
   friendships        Friendship[]        @relation("FriendshipUser")
   friendedBy         Friendship[]        @relation("FriendshipFriend")
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
+}
+
+model IosPushToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
 }
 
 model OAuthAccount {

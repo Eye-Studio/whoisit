@@ -103,6 +103,12 @@ type FriendRequest = {
   createdAt: string;
 };
 
+type SentFriendRequest = {
+  id: string;
+  receiver: PublicUser;
+  createdAt: string;
+};
+
 type ContactMatch = {
   user: PublicUser;
   friendshipStatus: FriendshipStatus;
@@ -416,6 +422,7 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [friends, setFriends] = useState<PublicUser[]>([]);
   const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
+  const [sentFriendRequests, setSentFriendRequests] = useState<SentFriendRequest[]>([]);
   const [contactsHint, setContactsHint] = useState<string | null>(null);
   const [contactMatches, setContactMatches] = useState<ContactMatch[]>([]);
   const [friendsOpen, setFriendsOpen] = useState(false);
@@ -636,6 +643,7 @@ export default function App() {
     setAuthUser(null);
     setFriends([]);
     setFriendRequests([]);
+    setSentFriendRequests([]);
     setAuthOpen(false);
   }
 
@@ -653,6 +661,7 @@ export default function App() {
     if (requestsRes.ok) {
       const json = await requestsRes.json();
       setFriendRequests(json.requests || []);
+      setSentFriendRequests(json.sentRequests || []);
     }
   }
 
@@ -1176,6 +1185,20 @@ export default function App() {
                       <button className="miniAction muted" onClick={() => void resolveFriendRequest(request.id, 'reject')}>×</button>
                     </div>
                   ))}
+                  {sentFriendRequests.length > 0 && (
+                    <>
+                      <div className="socialSubtitle">Отправленные</div>
+                      {sentFriendRequests.map((request) => (
+                        <div className="personRow" key={request.id}>
+                          <div className="personAvatar">{getUserInitial(request.receiver)}</div>
+                          <div className="personInfo">
+                            <div>{getUserName(request.receiver)}</div>
+                            <span>Ждем подтверждения</span>
+                          </div>
+                        </div>
+                      ))}
+                    </>
+                  )}
                 </div>
 
                 <div className="socialSection">
@@ -1230,6 +1253,20 @@ export default function App() {
                     <button className="miniAction muted" onClick={() => void resolveFriendRequest(request.id, 'reject')}>×</button>
                   </div>
                 ))}
+                {sentFriendRequests.length > 0 && (
+                  <>
+                    <div className="socialSubtitle">Отправленные</div>
+                    {sentFriendRequests.map((request) => (
+                      <div className="personRow" key={request.id}>
+                        <div className="personAvatar">{getUserInitial(request.receiver)}</div>
+                        <div className="personInfo">
+                          <div>{getUserName(request.receiver)}</div>
+                          <span>Ждем подтверждения</span>
+                        </div>
+                      </div>
+                    ))}
+                  </>
+                )}
               </div>
 
               <div className="socialSection">

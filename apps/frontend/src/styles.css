@@ -576,6 +576,14 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   font-weight: 700;
 }
 
+.socialSubtitle {
+  color: rgba(255,255,255,0.56);
+  font-size: 12px;
+  font-weight: 700;
+  margin-top: 6px;
+  text-transform: uppercase;
+}
+
 .phoneRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 48px;

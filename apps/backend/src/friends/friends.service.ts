@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'crypto';
+import { ApnsService } from '../notifications/apns.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 type PublicUser = {
@@ -13,7 +14,10 @@ type PublicUser = {
 
 @Injectable()
 export class FriendsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private apnsService: ApnsService,
+  ) {}
 
   async getPublicProfile(viewerId: string, shareId: string) {
     const profile = await this.prisma.user.findUnique({
@@ -55,21 +59,36 @@ export class FriendsService {
       return { friendshipStatus: 'friends' };
     }
 
-    const request = await this.prisma.friendRequest.upsert({
+    const existingOutgoing = await this.prisma.friendRequest.findUnique({
       where: {
         senderId_receiverId: {
           senderId,
           receiverId: receiver.id,
         },
       },
-      create: {
-        senderId,
-        receiverId: receiver.id,
-      },
-      update: {
-        status: 'PENDING',
-      },
     });
+
+    const request = existingOutgoing
+      ? await this.prisma.friendRequest.update({
+          where: { id: existingOutgoing.id },
+          data: { status: 'PENDING' },
+        })
+      : await this.prisma.friendRequest.create({
+          data: {
+            senderId,
+            receiverId: receiver.id,
+          },
+        });
+
+    if (existingOutgoing?.status !== 'PENDING') {
+      const sender = await this.prisma.user.findUnique({
+        where: { id: senderId },
+        select: this.publicUserSelect(),
+      });
+      if (sender) {
+        await this.apnsService.notifyFriendRequest(receiver.id, this.getDisplayName(sender), sender.shareId);
+      }
+    }
 
     return { request, friendshipStatus: 'outgoing_pending' };
   }
@@ -102,7 +121,20 @@ export class FriendsService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return { requests };
+    const sentRequests = await this.prisma.friendRequest.findMany({
+      where: {
+        senderId: userId,
+        status: 'PENDING',
+      },
+      include: {
+        receiver: {
+          select: this.publicUserSelect(),
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return { requests, sentRequests };
   }
 
   async lookupContacts(userId: string, phoneNumbers: string[]) {
@@ -251,6 +283,10 @@ export class FriendsService {
       avatarUrl: true,
       phoneLast4: true,
     };
+  }
+
+  private getDisplayName(user: PublicUser) {
+    return user.displayName || user.email || (user.phoneLast4 ? `Пользователь •••• ${user.phoneLast4}` : 'Пользователь Кто Там');
   }
 
   private normalizePhoneNumber(value: string) {
