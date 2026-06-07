@@ -75,12 +75,43 @@ type CurrentUserAccount = {
 
 type CurrentUser = {
   id: string;
+  shareId: string;
   displayName?: string | null;
   email?: string | null;
   avatarUrl?: string | null;
+  phoneLast4?: string | null;
+  phoneVerifiedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   accounts: CurrentUserAccount[];
+};
+
+type PublicUser = {
+  id: string;
+  shareId: string;
+  displayName?: string | null;
+  email?: string | null;
+  avatarUrl?: string | null;
+  phoneLast4?: string | null;
+};
+
+type FriendshipStatus = 'self' | 'friends' | 'incoming_pending' | 'outgoing_pending' | 'none';
+
+type FriendRequest = {
+  id: string;
+  sender: PublicUser;
+  createdAt: string;
+};
+
+type ContactMatch = {
+  user: PublicUser;
+  friendshipStatus: FriendshipStatus;
+};
+
+type PhoneVerificationStart = {
+  token: string;
+  telegramUrl?: string | null;
+  phoneLast4: string;
 };
 
 type PipCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
@@ -379,6 +410,20 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [authUser, setAuthUser] = useState<CurrentUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [phoneInput, setPhoneInput] = useState('');
+  const [phoneToken, setPhoneToken] = useState<string | null>(null);
+  const [phoneHint, setPhoneHint] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [friends, setFriends] = useState<PublicUser[]>([]);
+  const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
+  const [contactsHint, setContactsHint] = useState<string | null>(null);
+  const [contactMatches, setContactMatches] = useState<ContactMatch[]>([]);
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const [profileOverlayOpen, setProfileOverlayOpen] = useState(false);
+  const [viewedProfile, setViewedProfile] = useState<PublicUser | null>(null);
+  const [viewedProfileStatus, setViewedProfileStatus] = useState<FriendshipStatus>('none');
+  const [profileLoading, setProfileLoading] = useState(false);
+  const profileShareId = window.location.pathname.match(/^\/u\/([^/]+)/)?.[1] || null;
 
   // Чтобы понимать, был ли автосвитч уже сделан
   const autoSwitchedRef = useRef(false);
@@ -575,6 +620,8 @@ export default function App() {
 
   async function applyAuthResult() {
     await loadCurrentUser();
+    await loadSocialData();
+    if (profileShareId) await loadSharedProfile(profileShareId);
     setAuthOpen(false);
   }
 
@@ -587,7 +634,218 @@ export default function App() {
     if (!res.ok) return;
 
     setAuthUser(null);
+    setFriends([]);
+    setFriendRequests([]);
     setAuthOpen(false);
+  }
+
+  async function loadSocialData() {
+    const [friendsRes, requestsRes] = await Promise.all([
+      fetch(`${BACKEND_URL}/api/friends`, { credentials: 'include' }),
+      fetch(`${BACKEND_URL}/api/friend-requests`, { credentials: 'include' }),
+    ]);
+
+    if (friendsRes.ok) {
+      const json = await friendsRes.json();
+      setFriends(json.friends || []);
+    }
+
+    if (requestsRes.ok) {
+      const json = await requestsRes.json();
+      setFriendRequests(json.requests || []);
+    }
+  }
+
+  async function loadSharedProfile(shareId: string) {
+    setProfileOverlayOpen(true);
+    setProfileLoading(true);
+    setAuthError(null);
+
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/profiles/${encodeURIComponent(shareId)}`, {
+        credentials: 'include',
+      });
+
+      if (res.status === 401) {
+        setViewedProfile(null);
+        setAuthOpen(true);
+        return;
+      }
+
+      if (!res.ok) {
+        setAuthError('Не удалось открыть профиль');
+        return;
+      }
+
+      const json = await res.json();
+      setViewedProfile(json.profile);
+      setViewedProfileStatus(json.friendshipStatus);
+    } finally {
+      setProfileLoading(false);
+    }
+  }
+
+  async function sendFriendRequest() {
+    if (!viewedProfile) return;
+    await sendFriendRequestTo(viewedProfile);
+  }
+
+  async function sendFriendRequestTo(user: PublicUser) {
+    const res = await fetch(`${BACKEND_URL}/api/profiles/${encodeURIComponent(user.shareId)}/friend-request`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      setAuthError('Не удалось отправить заявку');
+      return;
+    }
+    const json = await res.json();
+    const nextStatus = json.friendshipStatus || 'outgoing_pending';
+    if (viewedProfile?.id === user.id) setViewedProfileStatus(nextStatus);
+    setContactMatches((matches) =>
+      matches.map((match) =>
+        match.user.id === user.id ? { ...match, friendshipStatus: nextStatus } : match,
+      ),
+    );
+    await loadSocialData();
+  }
+
+  async function resolveFriendRequest(id: string, action: 'approve' | 'reject') {
+    const res = await fetch(`${BACKEND_URL}/api/friend-requests/${encodeURIComponent(id)}/${action}`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (!res.ok) return;
+    await loadSocialData();
+  }
+
+  async function lookupContactsFromBrowser() {
+    setContactsHint(null);
+
+    type ContactPicker = {
+      getProperties?: () => Promise<string[]>;
+      select?: (
+        properties: string[],
+        options?: { multiple?: boolean },
+      ) => Promise<Array<{ tel?: string[] }>>;
+    };
+
+    const contactsApi = (navigator as Navigator & { contacts?: ContactPicker }).contacts;
+    if (!contactsApi?.select) {
+      setContactsHint('В этом браузере доступ к контактам недоступен. Показываю друзей и заявки.');
+      return;
+    }
+
+    try {
+      const supported = contactsApi.getProperties ? await contactsApi.getProperties() : ['tel'];
+      if (!supported.includes('tel')) {
+        setContactsHint('Браузер не дает прочитать телефоны контактов.');
+        return;
+      }
+
+      const picked = await contactsApi.select(['tel'], { multiple: true });
+      const phoneNumbers = picked.flatMap((contact) => contact.tel || []);
+      if (phoneNumbers.length === 0) {
+        setContactsHint('Контакты не выбраны.');
+        return;
+      }
+
+      const res = await fetch(`${BACKEND_URL}/api/contacts/lookup`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumbers }),
+      });
+
+      if (!res.ok) {
+        setContactsHint('Не удалось сверить контакты.');
+        return;
+      }
+
+      const json = await res.json();
+      const contacts = (json.contacts || []) as ContactMatch[];
+      setContactMatches(contacts.filter((match) => match.friendshipStatus !== 'friends'));
+      setContactsHint(contacts.length === 0 ? 'Среди выбранных контактов никого не нашел.' : null);
+    } catch {
+      setContactsHint('Контакты не выбраны или доступ закрыт.');
+    }
+  }
+
+  async function startPhoneVerification() {
+    const phoneNumber = phoneInput.trim();
+    if (!phoneNumber) {
+      setAuthError('Введи номер телефона');
+      return;
+    }
+
+    setAuthError(null);
+    setPhoneHint(null);
+
+    const res = await fetch(`${BACKEND_URL}/api/phone-verification/start`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phoneNumber }),
+    });
+
+    if (!res.ok) {
+      setAuthError('Не удалось начать вход по телефону');
+      return;
+    }
+
+    const json = (await res.json()) as PhoneVerificationStart;
+    setPhoneToken(json.token);
+    setPhoneHint(`Жду контакт в Telegram. Номер заканчивается на ${json.phoneLast4}.`);
+    if (json.telegramUrl) window.open(json.telegramUrl, '_blank', 'noopener,noreferrer');
+  }
+
+  async function checkPhoneVerification(token = phoneToken) {
+    if (!token) return;
+
+    const res = await fetch(`${BACKEND_URL}/api/phone-verification/${encodeURIComponent(token)}`, {
+      credentials: 'include',
+    });
+
+    if (!res.ok) {
+      setAuthError('Не удалось проверить телефон');
+      return;
+    }
+
+    const status = await res.json();
+    if (status.status === 'VERIFIED') {
+      const sessionRes = await fetch(`${BACKEND_URL}/api/phone-verification/session`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+
+      if (!sessionRes.ok) {
+        setAuthError('Не удалось создать сессию');
+        return;
+      }
+
+      setPhoneToken(null);
+      setPhoneInput('');
+      setPhoneHint('Вход выполнен');
+      await applyAuthResult();
+      return;
+    }
+
+    if (status.status === 'EXPIRED') {
+      setPhoneToken(null);
+      setPhoneHint('Код истек, запусти вход заново');
+      return;
+    }
+
+    setPhoneHint(`Жду контакт в Telegram. Номер заканчивается на ${status.phoneLast4}.`);
+  }
+
+  async function copyShareLink() {
+    if (!authUser?.shareId) return;
+    const url = `${window.location.origin}/u/${authUser.shareId}`;
+    await navigator.clipboard?.writeText(url).catch(() => {});
+    setPhoneHint('Ссылка на профиль скопирована');
   }
 
   useEffect(() => {
@@ -614,6 +872,24 @@ export default function App() {
   useEffect(() => {
     void loadCurrentUser();
   }, []);
+
+  useEffect(() => {
+    if (!authUser) return;
+    void loadSocialData();
+  }, [authUser?.id]);
+
+  useEffect(() => {
+    if (!profileShareId) return;
+    void loadSharedProfile(profileShareId);
+  }, [profileShareId, authUser?.id]);
+
+  useEffect(() => {
+    if (!phoneToken) return;
+    const timer = window.setInterval(() => {
+      void checkPhoneVerification(phoneToken);
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [phoneToken]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<AuthResultMessage>) => {
@@ -786,14 +1062,29 @@ export default function App() {
         <LogoSvg className={`logo ${controls ? 'visible' : ''} ${dotClass !== 'dotInCall' ? 'full' : ''}`} />
 
         <div className="topActions">
-          {/* <button
+          <button
             className={`authTrigger ${authUser ? 'userTrigger' : ''}`}
             onClick={() => setAuthOpen(true)}
             title={authUser ? 'Профиль' : 'Войти'}
             disabled={authLoading}
           >
             {authUser ? <span className="userIcon">👤</span> : 'Войти'}
-          </button> */}
+          </button>
+          <button
+            className="friendsTrigger"
+            onClick={() => {
+              if (!authUser) {
+                setAuthOpen(true);
+                return;
+              }
+              setFriendsOpen(true);
+              void loadSocialData();
+            }}
+            title="Друзья"
+          >
+            <span>👥</span>
+            {friendRequests.length > 0 && <b>{Math.min(friendRequests.length, 9)}</b>}
+          </button>
           <div className={`statusDot ${controls ? 'visible' : ''} ${dotClass}`} title={status} />
         </div>
       </div>
@@ -812,29 +1103,222 @@ export default function App() {
               <button className="authClose" onClick={() => setAuthOpen(false)}>×</button>
             </div>
             {!authUser && (
-              <div className="authButtons">
-                {authProviders.map((provider) => (
-                  <button
-                    key={provider.id}
-                    className={`authProvider authProvider-${provider.id}`}
-                    onClick={() => startAuth(provider.id)}
-                    aria-label={`Войти через ${provider.label}`}
-                    title={provider.label}
-                  >
-                    <span className={`providerLogo providerLogo-${provider.id}`}>
-                      <ProviderIcon provider={provider.id} />
-                    </span>
-                  </button>
-                ))}
+              <div className="authContent">
+                <div className="authButtons">
+                  {authProviders.map((provider) => (
+                    <button
+                      key={provider.id}
+                      className={`authProvider authProvider-${provider.id}`}
+                      onClick={() => startAuth(provider.id)}
+                      aria-label={`Войти через ${provider.label}`}
+                      title={provider.label}
+                    >
+                      <span className={`providerLogo providerLogo-${provider.id}`}>
+                        <ProviderIcon provider={provider.id} />
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="phoneAuth">
+                  <label className="phoneLabel" htmlFor="phone-login">Телефон</label>
+                  <div className="phoneRow">
+                    <input
+                      id="phone-login"
+                      className="phoneInput"
+                      value={phoneInput}
+                      onChange={(event) => setPhoneInput(event.target.value)}
+                      placeholder="+7 999 123-45-67"
+                      inputMode="tel"
+                    />
+                    <button className="phoneSubmit" onClick={() => void startPhoneVerification()} title="Telegram">
+                      ➤
+                    </button>
+                  </div>
+                  {phoneToken && (
+                    <button className="phoneCheck" onClick={() => void checkPhoneVerification()}>
+                      Проверить статус
+                    </button>
+                  )}
+                  {phoneHint && <div className="authHint">{phoneHint}</div>}
+                  {authError && <div className="authError">{authError}</div>}
+                </div>
               </div>
             )}
             {authUser && (
-              <>
-                <pre className="authJson">{JSON.stringify(authUser, null, 2)}</pre>
+              <div className="profilePanel">
+                <div className="profileHero">
+                  <div className="profileAvatar">{getUserInitial(authUser)}</div>
+                  <div>
+                    <div className="profileName">{getUserName(authUser)}</div>
+                    <div className="profileMeta">
+                      {authUser.email || (authUser.phoneLast4 ? `•••• ${authUser.phoneLast4}` : 'Профиль Кто Там')}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="shareBox">
+                  <span>{`${window.location.origin}/u/${authUser.shareId}`}</span>
+                  <button onClick={() => void copyShareLink()}>Скопировать</button>
+                </div>
+
+                {phoneHint && <div className="authHint">{phoneHint}</div>}
+
+                <div className="socialSection">
+                  <div className="socialTitle">Заявки</div>
+                  {friendRequests.length === 0 && <div className="emptyText">Пока пусто</div>}
+                  {friendRequests.map((request) => (
+                    <div className="personRow" key={request.id}>
+                      <div className="personAvatar">{getUserInitial(request.sender)}</div>
+                      <div className="personInfo">
+                        <div>{getUserName(request.sender)}</div>
+                        <span>{request.sender.email || 'Хочет добавить тебя'}</span>
+                      </div>
+                      <button className="miniAction" onClick={() => void resolveFriendRequest(request.id, 'approve')}>✓</button>
+                      <button className="miniAction muted" onClick={() => void resolveFriendRequest(request.id, 'reject')}>×</button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="socialSection">
+                  <div className="socialTitle">Друзья</div>
+                  {friends.length === 0 && <div className="emptyText">Добавь первого по ссылке</div>}
+                  {friends.map((friend) => (
+                    <div className="personRow" key={friend.id}>
+                      <div className="personAvatar">{getUserInitial(friend)}</div>
+                      <div className="personInfo">
+                        <div>{getUserName(friend)}</div>
+                        <span>{friend.email || (friend.phoneLast4 ? `•••• ${friend.phoneLast4}` : 'Друг')}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
                 <button className="authLogout" onClick={() => void logout()}>
                   Выйти
                 </button>
-              </>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {friendsOpen && authUser && (
+        <div
+          className="authOverlay"
+          onClick={(e) => {
+            e.stopPropagation();
+            setFriendsOpen(false);
+          }}
+        >
+          <div className="authModal friendsModal" onClick={(e) => e.stopPropagation()}>
+            <div className="authHeader">
+              <span className="authTitle">Друзья</span>
+              <button className="authClose" onClick={() => setFriendsOpen(false)}>×</button>
+            </div>
+
+            <div className="profilePanel">
+              <div className="socialSection">
+                <div className="socialTitle">Заявки</div>
+                {friendRequests.length === 0 && <div className="emptyText">Новых заявок нет</div>}
+                {friendRequests.map((request) => (
+                  <div className="personRow" key={request.id}>
+                    <div className="personAvatar">{getUserInitial(request.sender)}</div>
+                    <div className="personInfo">
+                      <div>{getUserName(request.sender)}</div>
+                      <span>{request.sender.email || 'Хочет добавить тебя'}</span>
+                    </div>
+                    <button className="miniAction" onClick={() => void resolveFriendRequest(request.id, 'approve')}>✓</button>
+                    <button className="miniAction muted" onClick={() => void resolveFriendRequest(request.id, 'reject')}>×</button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="socialSection">
+                <div className="socialTitle">Мои друзья</div>
+                {friends.length === 0 && <div className="emptyText">Друзей пока нет</div>}
+                {friends.map((friend) => (
+                  <div className="personRow" key={friend.id}>
+                    <div className="personAvatar">{getUserInitial(friend)}</div>
+                    <div className="personInfo">
+                      <div>{getUserName(friend)}</div>
+                      <span>{friend.email || (friend.phoneLast4 ? `•••• ${friend.phoneLast4}` : 'Друг')}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="socialSection">
+                <div className="socialTitle">Контакты</div>
+                <button className="contactLookup" onClick={() => void lookupContactsFromBrowser()}>
+                  Найти знакомых из контактов
+                </button>
+                {contactsHint && <div className="authHint">{contactsHint}</div>}
+                {contactMatches.length === 0 && !contactsHint && (
+                  <div className="emptyText">Разреши доступ к контактам, и тут появятся пользователи Кто Там.</div>
+                )}
+                {contactMatches.map((match) => (
+                  <div className="personRow" key={match.user.id}>
+                    <div className="personAvatar">{getUserInitial(match.user)}</div>
+                    <div className="personInfo">
+                      <div>{getUserName(match.user)}</div>
+                      <span>{match.friendshipStatus === 'outgoing_pending' ? 'Заявка уже отправлена' : 'Есть аккаунт'}</span>
+                    </div>
+                    <button
+                      className="miniAction"
+                      onClick={() => void sendFriendRequestTo(match.user)}
+                      disabled={match.friendshipStatus === 'outgoing_pending'}
+                    >
+                      +
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {profileOverlayOpen && profileShareId && (
+        <div className="authOverlay profileOverlay" onClick={() => setProfileOverlayOpen(false)}>
+          <div className="authModal publicProfileModal" onClick={(e) => e.stopPropagation()}>
+            <div className="authHeader">
+              <span className="authTitle">Профиль</span>
+              <button className="authClose" onClick={() => setProfileOverlayOpen(false)}>×</button>
+            </div>
+
+            {profileLoading && <div className="emptyText">Загружаю...</div>}
+
+            {!profileLoading && !authUser && (
+              <div className="profilePanel">
+                <div className="emptyText">Чтобы открыть контакт, нужно войти.</div>
+                <button className="authLogout neutral" onClick={() => setAuthOpen(true)}>
+                  Войти
+                </button>
+              </div>
+            )}
+
+            {!profileLoading && authUser && viewedProfile && (
+              <div className="profilePanel">
+                <div className="profileHero">
+                  <div className="profileAvatar">{getUserInitial(viewedProfile)}</div>
+                  <div>
+                    <div className="profileName">{getUserName(viewedProfile)}</div>
+                    <div className="profileMeta">
+                      {viewedProfile.email || (viewedProfile.phoneLast4 ? `•••• ${viewedProfile.phoneLast4}` : 'Контакт Кто Там')}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  className="friendCta"
+                  onClick={() => void sendFriendRequest()}
+                  disabled={viewedProfileStatus !== 'none' && viewedProfileStatus !== 'incoming_pending'}
+                >
+                  {getFriendshipActionLabel(viewedProfileStatus)}
+                </button>
+                {authError && <div className="authError">{authError}</div>}
+              </div>
             )}
           </div>
         </div>
@@ -1002,6 +1486,29 @@ const ClickAwayListener = ({ onClickAway, children, ...props }: PropsWithChildre
   }, [onClickAway]);
 
   return <div ref={ref} {...props}>{children}</div>;
+}
+
+function getUserName(user: Pick<PublicUser, 'displayName' | 'email' | 'phoneLast4'>) {
+  return user.displayName || user.email || (user.phoneLast4 ? `Пользователь •••• ${user.phoneLast4}` : 'Пользователь Кто Там');
+}
+
+function getUserInitial(user: Pick<PublicUser, 'displayName' | 'email' | 'phoneLast4'>) {
+  return getUserName(user).trim().slice(0, 1).toUpperCase();
+}
+
+function getFriendshipActionLabel(status: FriendshipStatus) {
+  switch (status) {
+    case 'self':
+      return 'Это твой профиль';
+    case 'friends':
+      return 'Уже в друзьях';
+    case 'incoming_pending':
+      return 'Принять встречную заявку';
+    case 'outgoing_pending':
+      return 'Заявка отправлена';
+    case 'none':
+      return 'Добавить в друзья';
+  }
 }
 
 const ProviderIcon = ({ provider }: { provider: 'google' | 'vk' | 'yandex' }) => {

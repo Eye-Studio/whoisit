@@ -373,10 +373,56 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   opacity: 0.85;
 }
 
+.authTrigger:disabled {
+  cursor: wait;
+  opacity: 0.45;
+}
+
 .authTrigger:hover {
   opacity: 1;
   transform: translateY(-1px);
   border-color: rgba(255,255,255,0.5);
+}
+
+.friendsTrigger {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 50%;
+  background: rgba(12,12,18,0.75);
+  color: #fff;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  opacity: 0.85;
+  transition: transform 0.2s ease, opacity 0.2s ease, border-color 0.2s ease;
+}
+
+.friendsTrigger:hover {
+  opacity: 1;
+  transform: translateY(-1px);
+  border-color: rgba(255,255,255,0.5);
+}
+
+.friendsTrigger b {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: #ff2d55;
+  font-size: 10px;
+  font-weight: 900;
+  box-shadow: 0 0 0 2px rgba(12,12,18,0.95);
 }
 
 .userTrigger {
@@ -409,6 +455,8 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .authModal {
   width: min(420px, calc(100vw - 32px));
+  max-height: min(760px, calc(100dvh - 32px));
+  overflow: auto;
   background: radial-gradient(120% 120% at 0% 0%, rgba(255,255,255,0.08), rgba(10,10,18,0.92));
   border: 1px solid rgba(255,255,255,0.12);
   border-radius: 18px;
@@ -442,6 +490,12 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+
+.authContent,
+.profilePanel {
+  display: grid;
+  gap: 14px;
 }
 
 .authProvider {
@@ -506,6 +560,256 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   background: transparent;
 }
 
+.phoneAuth {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 16px;
+  background: rgba(255,255,255,0.06);
+}
+
+.phoneLabel,
+.socialTitle {
+  color: rgba(255,255,255,0.72);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.phoneRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px;
+  gap: 10px;
+}
+
+.phoneInput {
+  min-width: 0;
+  height: 48px;
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 14px;
+  padding: 0 13px;
+  color: #fff;
+  background: rgba(0,0,0,0.24);
+  font: inherit;
+  outline: none;
+}
+
+.phoneInput:focus {
+  border-color: rgba(255,255,255,0.38);
+}
+
+.phoneSubmit,
+.phoneCheck,
+.friendCta,
+.contactLookup,
+.shareBox button,
+.miniAction {
+  border: 0;
+  cursor: pointer;
+  font-weight: 800;
+  transition: transform 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
+}
+
+.phoneSubmit {
+  height: 48px;
+  border-radius: 14px;
+  color: #fff;
+  background: linear-gradient(135deg, #1d9bf0, #0875c9);
+}
+
+.phoneCheck {
+  height: 40px;
+  border-radius: 12px;
+  color: #d8ecff;
+  background: rgba(29,155,240,0.16);
+}
+
+.contactLookup {
+  min-height: 44px;
+  border-radius: 13px;
+  color: #08111f;
+  background: #fff;
+}
+
+.phoneSubmit:hover,
+.phoneCheck:hover,
+.friendCta:hover,
+.contactLookup:hover,
+.shareBox button:hover,
+.miniAction:hover {
+  transform: translateY(-1px);
+}
+
+.authHint,
+.authError,
+.emptyText {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.authHint,
+.emptyText {
+  color: rgba(255,255,255,0.62);
+}
+
+.authError {
+  color: #ff9aa3;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 67, 88, 0.12);
+}
+
+.profileHero {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+  gap: 13px;
+}
+
+.profileAvatar,
+.personAvatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: #fff;
+  font-weight: 900;
+  background: linear-gradient(135deg, rgba(20,184,166,0.95), rgba(59,130,246,0.95));
+}
+
+.profileAvatar {
+  width: 58px;
+  height: 58px;
+  border-radius: 19px;
+  font-size: 24px;
+}
+
+.profileName {
+  color: #fff;
+  font-size: 20px;
+  font-weight: 850;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.profileMeta {
+  margin-top: 4px;
+  color: rgba(255,255,255,0.62);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.shareBox {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 15px;
+  background: rgba(255,255,255,0.07);
+  border: 1px solid rgba(255,255,255,0.11);
+}
+
+.shareBox span {
+  color: rgba(255,255,255,0.78);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shareBox button {
+  padding: 9px 11px;
+  border-radius: 11px;
+  color: #08111f;
+  background: #fff;
+}
+
+.socialSection {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 16px;
+  background: rgba(255,255,255,0.045);
+}
+
+.personRow {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 9px;
+}
+
+.personAvatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  font-size: 16px;
+}
+
+.personInfo {
+  min-width: 0;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.personInfo div,
+.personInfo span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.personInfo span {
+  display: block;
+  margin-top: 2px;
+  color: rgba(255,255,255,0.56);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.miniAction {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  color: #fff;
+  background: rgba(34,197,94,0.72);
+}
+
+.miniAction.muted {
+  background: rgba(255,255,255,0.12);
+  color: rgba(255,255,255,0.72);
+}
+
+.miniAction:disabled {
+  cursor: default;
+  opacity: 0.42;
+  transform: none;
+}
+
+.friendCta {
+  height: 48px;
+  border-radius: 15px;
+  color: #07121f;
+  background: #fff;
+}
+
+.friendCta:disabled {
+  cursor: default;
+  opacity: 0.72;
+  transform: none;
+}
+
+.publicProfileModal {
+  width: min(380px, calc(100vw - 32px));
+}
+
+.friendsModal {
+  width: min(460px, calc(100vw - 32px));
+}
+
 .authJson {
   margin: 0;
   background: rgba(255,255,255,0.06);
@@ -531,6 +835,11 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   color: #fff;
   background: linear-gradient(135deg, #ff5f6d, #d91d2f);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.authLogout.neutral {
+  background: #fff;
+  color: #10131d;
 }
 
 .authLogout:hover {

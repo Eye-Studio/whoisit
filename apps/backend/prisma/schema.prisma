@@ -9,6 +9,7 @@ datasource db {
 
 model User {
   id                 String              @id @default(uuid())
+  shareId            String              @unique @default(uuid())
   displayName        String?
   email              String?
   avatarUrl          String?
@@ -19,6 +20,10 @@ model User {
   telegramChatId     String?
   accounts           OAuthAccount[]
   phoneVerifications PhoneVerification[]
+  sentFriendRequests FriendRequest[]     @relation("FriendRequestSender")
+  receivedFriendRequests FriendRequest[] @relation("FriendRequestReceiver")
+  friendships        Friendship[]        @relation("FriendshipUser")
+  friendedBy         Friendship[]        @relation("FriendshipFriend")
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 }
@@ -63,6 +68,33 @@ model PhoneVerification {
   @@index([status, expiresAt])
 }
 
+model FriendRequest {
+  id         String              @id @default(uuid())
+  senderId   String
+  receiverId String
+  status     FriendRequestStatus @default(PENDING)
+  sender     User                @relation("FriendRequestSender", fields: [senderId], references: [id])
+  receiver   User                @relation("FriendRequestReceiver", fields: [receiverId], references: [id])
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+
+  @@unique([senderId, receiverId])
+  @@index([receiverId, status])
+  @@index([senderId, status])
+}
+
+model Friendship {
+  id        String   @id @default(uuid())
+  userId    String
+  friendId  String
+  user      User     @relation("FriendshipUser", fields: [userId], references: [id])
+  friend    User     @relation("FriendshipFriend", fields: [friendId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([userId, friendId])
+  @@index([friendId])
+}
+
 enum UserStatus {
   IDLE
   MATCHING
@@ -73,4 +105,10 @@ enum PhoneVerificationStatus {
   PENDING
   VERIFIED
   EXPIRED
+}
+
+enum FriendRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
 }

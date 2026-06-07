@@ -7,9 +7,10 @@ import {
   Param,
   Post,
   Req,
+  Res,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { SessionService } from './session.service';
 import { PhoneVerificationService } from './phone-verification.service';
 
@@ -34,10 +35,10 @@ export class PhoneVerificationController {
   }
 
   @Post('session')
-  async createSession(@Body('token') token: string) {
+  async createSession(@Body('token') token: string, @Res({ passthrough: true }) res: Response) {
     if (!token) throw new BadRequestException('Missing token');
     const userId = await this.phoneVerificationService.createSessionForVerifiedPhone(token);
-    const sid = await this.sessionService.createSessionId(userId);
+    const sid = await this.sessionService.createSession(res, userId);
     return {
       sid,
       cookieName: this.sessionService.getCookieName(),

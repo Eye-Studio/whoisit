@@ -1,0 +1,268 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { createHash } from 'crypto';
+import { PrismaService } from '../prisma/prisma.service';
+
+type PublicUser = {
+  id: string;
+  shareId: string;
+  displayName: string | null;
+  email: string | null;
+  avatarUrl: string | null;
+  phoneLast4: string | null;
+};
+
+@Injectable()
+export class FriendsService {
+  constructor(private prisma: PrismaService) {}
+
+  async getPublicProfile(viewerId: string, shareId: string) {
+    const profile = await this.prisma.user.findUnique({
+      where: { shareId },
+      select: this.publicUserSelect(),
+    });
+    if (!profile) throw new NotFoundException('Profile not found');
+
+    return {
+      profile,
+      friendshipStatus: await this.getFriendshipStatus(viewerId, profile.id),
+    };
+  }
+
+  async sendFriendRequest(senderId: string, receiverShareId: string) {
+    const receiver = await this.prisma.user.findUnique({
+      where: { shareId: receiverShareId },
+      select: { id: true },
+    });
+    if (!receiver) throw new NotFoundException('Profile not found');
+    if (receiver.id === senderId) throw new BadRequestException('Cannot add yourself');
+
+    const alreadyFriends = await this.areFriends(senderId, receiver.id);
+    if (alreadyFriends) {
+      return { friendshipStatus: 'friends' };
+    }
+
+    const incoming = await this.prisma.friendRequest.findUnique({
+      where: {
+        senderId_receiverId: {
+          senderId: receiver.id,
+          receiverId: senderId,
+        },
+      },
+    });
+
+    if (incoming?.status === 'PENDING') {
+      await this.acceptFriendRequest(senderId, incoming.id);
+      return { friendshipStatus: 'friends' };
+    }
+
+    const request = await this.prisma.friendRequest.upsert({
+      where: {
+        senderId_receiverId: {
+          senderId,
+          receiverId: receiver.id,
+        },
+      },
+      create: {
+        senderId,
+        receiverId: receiver.id,
+      },
+      update: {
+        status: 'PENDING',
+      },
+    });
+
+    return { request, friendshipStatus: 'outgoing_pending' };
+  }
+
+  async listFriends(userId: string) {
+    const friendships = await this.prisma.friendship.findMany({
+      where: { userId },
+      include: {
+        friend: {
+          select: this.publicUserSelect(),
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return { friends: friendships.map((friendship) => friendship.friend) };
+  }
+
+  async listIncomingRequests(userId: string) {
+    const requests = await this.prisma.friendRequest.findMany({
+      where: {
+        receiverId: userId,
+        status: 'PENDING',
+      },
+      include: {
+        sender: {
+          select: this.publicUserSelect(),
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return { requests };
+  }
+
+  async lookupContacts(userId: string, phoneNumbers: string[]) {
+    const hashes = Array.from(
+      new Set(
+        phoneNumbers
+          .map((phoneNumber) => this.normalizePhoneNumber(phoneNumber))
+          .filter((phoneNumber): phoneNumber is string => Boolean(phoneNumber))
+          .map((phoneNumber) => this.hashPhoneNumber(phoneNumber)),
+      ),
+    );
+
+    if (hashes.length === 0) return { contacts: [] };
+
+    const users = await this.prisma.user.findMany({
+      where: {
+        id: { not: userId },
+        phoneNumberHash: { in: hashes },
+        phoneVerifiedAt: { not: null },
+      },
+      select: this.publicUserSelect(),
+      take: 200,
+    });
+
+    const contacts = await Promise.all(
+      users.map(async (user) => ({
+        user,
+        friendshipStatus: await this.getFriendshipStatus(userId, user.id),
+      })),
+    );
+
+    return { contacts };
+  }
+
+  async acceptFriendRequest(userId: string, requestId: string) {
+    const request = await this.prisma.friendRequest.findUnique({
+      where: { id: requestId },
+    });
+    if (!request || request.receiverId !== userId) throw new NotFoundException('Friend request not found');
+    if (request.status !== 'PENDING') return { ok: true };
+
+    await this.prisma.$transaction([
+      this.prisma.friendRequest.update({
+        where: { id: request.id },
+        data: { status: 'ACCEPTED' },
+      }),
+      this.prisma.friendship.upsert({
+        where: {
+          userId_friendId: {
+            userId: request.senderId,
+            friendId: request.receiverId,
+          },
+        },
+        create: {
+          userId: request.senderId,
+          friendId: request.receiverId,
+        },
+        update: {},
+      }),
+      this.prisma.friendship.upsert({
+        where: {
+          userId_friendId: {
+            userId: request.receiverId,
+            friendId: request.senderId,
+          },
+        },
+        create: {
+          userId: request.receiverId,
+          friendId: request.senderId,
+        },
+        update: {},
+      }),
+    ]);
+
+    return { ok: true };
+  }
+
+  async rejectFriendRequest(userId: string, requestId: string) {
+    const request = await this.prisma.friendRequest.findUnique({
+      where: { id: requestId },
+    });
+    if (!request || request.receiverId !== userId) throw new NotFoundException('Friend request not found');
+
+    await this.prisma.friendRequest.update({
+      where: { id: request.id },
+      data: { status: 'REJECTED' },
+    });
+
+    return { ok: true };
+  }
+
+  private async getFriendshipStatus(viewerId: string, profileId: string) {
+    if (viewerId === profileId) return 'self';
+
+    const friendship = await this.prisma.friendship.findUnique({
+      where: {
+        userId_friendId: {
+          userId: viewerId,
+          friendId: profileId,
+        },
+      },
+    });
+    if (friendship) return 'friends';
+
+    const outgoing = await this.prisma.friendRequest.findUnique({
+      where: {
+        senderId_receiverId: {
+          senderId: viewerId,
+          receiverId: profileId,
+        },
+      },
+    });
+    if (outgoing?.status === 'PENDING') return 'outgoing_pending';
+
+    const incoming = await this.prisma.friendRequest.findUnique({
+      where: {
+        senderId_receiverId: {
+          senderId: profileId,
+          receiverId: viewerId,
+        },
+      },
+    });
+    if (incoming?.status === 'PENDING') return 'incoming_pending';
+
+    return 'none';
+  }
+
+  private async areFriends(userId: string, friendId: string) {
+    const friendship = await this.prisma.friendship.findUnique({
+      where: {
+        userId_friendId: {
+          userId,
+          friendId,
+        },
+      },
+    });
+    return Boolean(friendship);
+  }
+
+  private publicUserSelect(): Record<keyof PublicUser, true> {
+    return {
+      id: true,
+      shareId: true,
+      displayName: true,
+      email: true,
+      avatarUrl: true,
+      phoneLast4: true,
+    };
+  }
+
+  private normalizePhoneNumber(value: string) {
+    const trimmed = value.trim();
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length < 10 || digits.length > 15) return null;
+    return `+${digits}`;
+  }
+
+  private hashPhoneNumber(phoneNumber: string) {
+    const secret = process.env.PHONE_HASH_SECRET;
+    if (!secret) throw new BadRequestException('Missing PHONE_HASH_SECRET');
+    return createHash('sha256').update(`${secret}:${phoneNumber}`).digest('hex');
+  }
+}
