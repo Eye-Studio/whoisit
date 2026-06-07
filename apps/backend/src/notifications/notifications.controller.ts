@@ -11,10 +11,14 @@ export class NotificationsController {
   ) {}
 
   @Post('ios-token')
-  async registerIosToken(@Body('token') token: string | undefined, @Req() req: Request) {
+  async registerIosToken(
+    @Body('token') token: string | undefined,
+    @Body('environment') environment: string | undefined,
+    @Req() req: Request,
+  ) {
     const userId = await this.sessionService.getUserId(req);
     if (!userId) throw new UnauthorizedException();
-    return this.apnsService.registerToken(userId, token || '');
+    return this.apnsService.registerToken(userId, token || '', environment || 'production');
   }
 
   @Delete('ios-token')

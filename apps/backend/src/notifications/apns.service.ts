@@ -33,14 +33,15 @@ export class ApnsService {
 
   constructor(private prisma: PrismaService) {}
 
-  async registerToken(userId: string, token: string) {
+  async registerToken(userId: string, token: string, environment = 'production') {
     const normalized = this.normalizeToken(token);
     if (!normalized) return { ok: false };
+    const normalizedEnvironment = this.normalizeEnvironment(environment);
 
     await this.prisma.iosPushToken.upsert({
       where: { token: normalized },
-      create: { token: normalized, userId },
-      update: { userId },
+      create: { token: normalized, userId, environment: normalizedEnvironment },
+      update: { userId, environment: normalizedEnvironment },
     });
 
     return { ok: true };
@@ -65,11 +66,11 @@ export class ApnsService {
 
     const tokens = await this.prisma.iosPushToken.findMany({
       where: { userId: receiverId },
-      select: { token: true },
+      select: { token: true, environment: true },
     });
 
     await Promise.all(
-      tokens.map(({ token }) =>
+      tokens.map(({ token, environment }) =>
         this.send(token, {
           aps: {
             alert: {
@@ -81,7 +82,7 @@ export class ApnsService {
           },
           type: 'friend_request',
           url: `https://${process.env.PROJECT_WHOISIT_DOMAIN || 'whoisit.site'}/u/${senderShareId}`,
-        }).catch(async (error) => {
+        }, environment).catch(async (error) => {
           if (this.shouldDeleteToken(error)) {
             await this.prisma.iosPushToken.deleteMany({ where: { token } });
             this.logger.warn(`Removed invalid APNs token ${token.slice(0, 8)}…: ${String(error)}`);
@@ -94,11 +95,11 @@ export class ApnsService {
     );
   }
 
-  private async send(deviceToken: string, payload: ApnsPayload) {
+  private async send(deviceToken: string, payload: ApnsPayload, environment: string) {
     const bundleId = process.env.APNS_BUNDLE_ID;
     if (!bundleId) return;
 
-    const useSandbox = process.env.APNS_ENV === 'sandbox' || process.env.APNS_ENV === 'development';
+    const useSandbox = this.normalizeEnvironment(environment) === 'sandbox';
     const host = useSandbox ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com';
     const jwt = this.getProviderToken();
 
@@ -140,6 +141,12 @@ export class ApnsService {
   private normalizeToken(token: string) {
     const normalized = token.replace(/[^a-fA-F0-9]/g, '').toLowerCase();
     return normalized.length >= 32 ? normalized : null;
+  }
+
+  private normalizeEnvironment(environment: string) {
+    return environment === 'sandbox' || environment === 'development' || environment === 'debug'
+      ? 'sandbox'
+      : 'production';
   }
 
   private getApnsReason(body: string) {

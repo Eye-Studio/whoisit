@@ -32,6 +32,7 @@ model User {
 model IosPushToken {
   id        String   @id @default(uuid())
   token     String   @unique
+  environment String  @default("production")
   userId    String
   user      User     @relation(fields: [userId], references: [id])
   createdAt DateTime @default(now())
