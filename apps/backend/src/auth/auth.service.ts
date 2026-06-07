@@ -102,6 +102,14 @@ export class AuthService {
     const linkUserId = this.parseState(state);
     const token = await this.exchangeCode(provider, code, state, vkVerifier, vkDeviceId);
     const profile = await this.fetchProfile(provider, token);
+    const verifiedPhone = this.getVerifiedPhone(profile);
+    const verifiedPhoneHash = verifiedPhone ? this.hashPhoneNumber(verifiedPhone) : undefined;
+    const phoneUser = verifiedPhoneHash
+      ? await this.prisma.user.findUnique({
+          where: { phoneNumberHash: verifiedPhoneHash },
+          select: { id: true },
+        })
+      : null;
 
     const existingAccount = await this.prisma.oAuthAccount.findUnique({
       where: {
@@ -114,31 +122,60 @@ export class AuthService {
     });
 
     if (existingAccount) {
-      await this.prisma.oAuthAccount.update({
-        where: { id: existingAccount.id },
-        data: {
-          email: profile.email,
-          name: profile.name,
-          avatarUrl: profile.avatarUrl,
-        },
-      });
+      if (linkUserId && existingAccount.userId !== linkUserId) {
+        throw new BadRequestException('OAuth account is already linked to another user');
+      }
+      if (phoneUser && phoneUser.id !== existingAccount.userId) {
+        throw new BadRequestException('Phone number is already linked to another user');
+      }
+
+      await this.prisma.$transaction([
+        this.prisma.oAuthAccount.update({
+          where: { id: existingAccount.id },
+          data: {
+            email: profile.email,
+            name: profile.name,
+            avatarUrl: profile.avatarUrl,
+          },
+        }),
+        ...(verifiedPhoneHash
+          ? [
+              this.prisma.user.update({
+                where: { id: existingAccount.userId },
+                data: {
+                  phoneNumberHash: verifiedPhoneHash,
+                  phoneLast4: verifiedPhone!.slice(-4),
+                  phoneVerifiedAt: new Date(),
+                },
+              }),
+            ]
+          : []),
+      ]);
 
       return { userId: existingAccount.userId, accountId: existingAccount.id, isNewUser: false };
     }
 
-    const userId =
+    const linkedUserId =
       (linkUserId &&
         (await this.prisma.user.findUnique({ where: { id: linkUserId } }))?.id) ||
+      phoneUser?.id ||
       null;
 
+    if (linkUserId && phoneUser && phoneUser.id !== linkUserId) {
+      throw new BadRequestException('Phone number is already linked to another user');
+    }
+
     const user =
-      (userId &&
+      (linkedUserId &&
         (await this.prisma.user.update({
-          where: { id: userId },
+          where: { id: linkedUserId },
           data: {
             email: profile.email || undefined,
             displayName: profile.name || undefined,
             avatarUrl: profile.avatarUrl || undefined,
+            phoneNumberHash: verifiedPhoneHash,
+            phoneLast4: verifiedPhone?.slice(-4),
+            phoneVerifiedAt: verifiedPhone ? new Date() : undefined,
           },
         }))) ||
       (await this.prisma.user.create({
@@ -146,6 +183,9 @@ export class AuthService {
           email: profile.email,
           displayName: profile.name,
           avatarUrl: profile.avatarUrl,
+          phoneNumberHash: verifiedPhoneHash,
+          phoneLast4: verifiedPhone?.slice(-4),
+          phoneVerifiedAt: verifiedPhone ? new Date() : undefined,
         },
       }));
 
@@ -160,7 +200,7 @@ export class AuthService {
       },
     });
 
-    return { userId: user.id, accountId: account.id, isNewUser: !userId };
+    return { userId: user.id, accountId: account.id, isNewUser: !linkedUserId };
   }
 
   buildState(linkUserId?: string) {
@@ -177,6 +217,7 @@ export class AuthService {
     if (!state) return undefined;
     const secret = process.env.AUTH_STATE_SECRET;
     if (!secret) return undefined;
+    if (state.startsWith('ioslink:')) state = state.slice('ioslink:'.length);
     const parts = state.split(':');
     if (parts.length !== 3) return undefined;
     const [userId, ts, sig] = parts;
@@ -282,6 +323,8 @@ export class AuthService {
         email: json.email,
         name: json.name,
         avatarUrl: json.picture,
+        phoneNumber: json.phone_number,
+        phoneNumberVerified: json.phone_number_verified === true,
       };
     }
 
@@ -298,6 +341,8 @@ export class AuthService {
         avatarUrl: json.default_avatar_id
           ? `https://avatars.yandex.net/get-yapic/${json.default_avatar_id}/islands-200`
           : undefined,
+        phoneNumber: json.default_phone?.number || json.default_phone?.phone_number,
+        phoneNumberVerified: Boolean(json.default_phone?.number || json.default_phone?.phone_number),
       };
     }
 
@@ -319,7 +364,30 @@ export class AuthService {
       email: vkUser.email || token.email,
       name: `${vkUser.first_name || ''} ${vkUser.last_name || ''}`.trim() || undefined,
       avatarUrl: vkUser.avatar,
+      phoneNumber: vkUser.phone,
+      phoneNumberVerified: Boolean(vkUser.phone),
     };
+  }
+
+  private getVerifiedPhone(profile: OAuthProfile) {
+    if (!profile.phoneNumber || !profile.phoneNumberVerified) return undefined;
+    return this.normalizePhoneNumber(profile.phoneNumber);
+  }
+
+  private normalizePhoneNumber(value: string) {
+    const trimmed = value.trim();
+    const digits = trimmed.replace(/\D/g, '');
+
+    if (digits.length === 11 && digits.startsWith('8')) return `+7${digits.slice(1)}`;
+    if (digits.length >= 10 && digits.length <= 15) return `+${digits}`;
+
+    return undefined;
+  }
+
+  private hashPhoneNumber(phoneNumber: string) {
+    const secret = process.env.PHONE_HASH_SECRET;
+    if (!secret) throw new BadRequestException('Missing PHONE_HASH_SECRET');
+    return crypto.createHash('sha256').update(`${secret}:${phoneNumber}`).digest('hex');
   }
 
   private toBase64Url(value: Buffer) {

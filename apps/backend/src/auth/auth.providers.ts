@@ -5,6 +5,8 @@ export type OAuthProfile = {
   email?: string;
   name?: string;
   avatarUrl?: string;
+  phoneNumber?: string;
+  phoneNumberVerified?: boolean;
 };
 
 export type ProviderConfig = {

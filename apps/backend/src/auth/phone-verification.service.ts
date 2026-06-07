@@ -1,0 +1,271 @@
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { createHash, randomUUID } from 'crypto';
+import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
+
+type TelegramUpdate = {
+  message?: {
+    chat?: { id?: number };
+    from?: { id?: number };
+    text?: string;
+    contact?: {
+      phone_number?: string;
+      user_id?: number;
+    };
+  };
+};
+
+const VERIFICATION_TTL_MS = 10 * 60 * 1000;
+const TELEGRAM_CHAT_TOKEN_TTL_SECONDS = 10 * 60;
+
+@Injectable()
+export class PhoneVerificationService {
+  constructor(
+    private prisma: PrismaService,
+    private redis: RedisService,
+  ) {}
+
+  async start(userId: string | null, phoneNumber: string) {
+    const normalizedPhone = this.normalizePhoneNumber(phoneNumber);
+    const phoneNumberHash = this.hashPhoneNumber(normalizedPhone);
+    const token = randomUUID();
+    const expiresAt = new Date(Date.now() + VERIFICATION_TTL_MS);
+    const phoneLast4 = normalizedPhone.slice(-4);
+
+    const verification = await this.prisma.phoneVerification.create({
+      data: {
+        token,
+        userId: userId || undefined,
+        phoneNumberHash,
+        phoneLast4,
+        expiresAt,
+      },
+    });
+
+    const telegramBotUsername = process.env.TELEGRAM_BOT_USERNAME;
+    const telegramUrl = telegramBotUsername
+      ? `https://t.me/${telegramBotUsername.replace(/^@/, '')}?start=verify_${token}`
+      : undefined;
+
+    return {
+      token,
+      telegramUrl,
+      telegramStartPayload: `verify_${token}`,
+      expiresAt,
+      phoneLast4,
+      hasLinkedUser: Boolean(verification.userId),
+    };
+  }
+
+  async getStatus(userId: string | null, token: string) {
+    const verification = await this.prisma.phoneVerification.findUnique({
+      where: { token },
+      select: {
+        userId: true,
+        status: true,
+        expiresAt: true,
+        phoneLast4: true,
+      },
+    });
+
+    if (!verification || (verification.userId && verification.userId !== userId)) {
+      throw new UnauthorizedException();
+    }
+
+    if (verification.status === 'PENDING' && verification.expiresAt <= new Date()) {
+      await this.prisma.phoneVerification.update({
+        where: { token },
+        data: { status: 'EXPIRED' },
+      });
+      return { status: 'EXPIRED', phoneLast4: verification.phoneLast4 };
+    }
+
+    return {
+      status: verification.status,
+      phoneLast4: verification.phoneLast4,
+    };
+  }
+
+  async createSessionForVerifiedPhone(token: string) {
+    const verification = await this.prisma.phoneVerification.findUnique({
+      where: { token },
+      select: {
+        userId: true,
+        status: true,
+        expiresAt: true,
+      },
+    });
+
+    if (!verification || verification.status !== 'VERIFIED' || !verification.userId) {
+      throw new UnauthorizedException();
+    }
+
+    return verification.userId;
+  }
+
+  async handleTelegramUpdate(update: TelegramUpdate) {
+    const message = update.message;
+    const chatId = message?.chat?.id;
+    if (!message || !chatId) return { ok: true };
+
+    if (message.text?.startsWith('/start verify_')) {
+      const token = message.text.replace('/start verify_', '').trim().split(/\s+/)[0];
+      await this.handleTelegramStart(chatId, token);
+      return { ok: true };
+    }
+
+    if (message.contact?.phone_number) {
+      await this.handleTelegramContact(
+        chatId,
+        message.from?.id,
+        message.contact.user_id,
+        message.contact.phone_number,
+      );
+    }
+
+    return { ok: true };
+  }
+
+  private async handleTelegramStart(chatId: number, token: string) {
+    const verification = await this.prisma.phoneVerification.findUnique({
+      where: { token },
+    });
+
+    if (!verification || verification.status !== 'PENDING' || verification.expiresAt <= new Date()) {
+      await this.sendTelegramMessage(chatId, 'Запрос привязки номера истек. Запусти привязку заново в приложении.');
+      return;
+    }
+
+    await this.redis.raw.set(
+      this.getTelegramChatTokenKey(chatId),
+      token,
+      'EX',
+      TELEGRAM_CHAT_TOKEN_TTL_SECONDS,
+    );
+
+    await this.sendTelegramMessage(chatId, 'Поделись своим номером через кнопку ниже, чтобы привязать его к Кто Там.', {
+      keyboard: [[{ text: 'Поделиться номером', request_contact: true }]],
+      resize_keyboard: true,
+      one_time_keyboard: true,
+    });
+  }
+
+  private async handleTelegramContact(
+    chatId: number,
+    telegramUserId: number | undefined,
+    contactUserId: number | undefined,
+    phoneNumber: string,
+  ) {
+    if (!telegramUserId || contactUserId !== telegramUserId) {
+      await this.sendTelegramMessage(chatId, 'Нужно отправить именно свой контакт через кнопку Telegram.');
+      return;
+    }
+
+    const token = await this.redis.raw.get(this.getTelegramChatTokenKey(chatId));
+    if (!token) {
+      await this.sendTelegramMessage(chatId, 'Запрос привязки не найден. Запусти привязку заново в приложении.');
+      return;
+    }
+
+    const normalizedPhone = this.normalizePhoneNumber(phoneNumber);
+    const phoneNumberHash = this.hashPhoneNumber(normalizedPhone);
+    const verification = await this.prisma.phoneVerification.findUnique({
+      where: { token },
+    });
+
+    if (!verification || verification.status !== 'PENDING' || verification.expiresAt <= new Date()) {
+      await this.sendTelegramMessage(chatId, 'Запрос привязки номера истек. Запусти привязку заново в приложении.');
+      return;
+    }
+
+    if (verification.phoneNumberHash !== phoneNumberHash) {
+      await this.sendTelegramMessage(chatId, 'Этот номер не совпадает с номером, который ты ввел в приложении.');
+      return;
+    }
+
+    const existingPhoneUser = await this.prisma.user.findUnique({
+      where: { phoneNumberHash },
+      select: { id: true },
+    });
+
+    if (verification.userId && existingPhoneUser && existingPhoneUser.id !== verification.userId) {
+      await this.sendTelegramMessage(chatId, 'Этот номер уже привязан к другому аккаунту.');
+      return;
+    }
+
+    const user =
+      (verification.userId &&
+        (await this.prisma.user.update({
+          where: { id: verification.userId },
+          data: {
+            phoneNumberHash,
+            phoneLast4: normalizedPhone.slice(-4),
+            phoneVerifiedAt: new Date(),
+            telegramUserId: String(telegramUserId),
+            telegramChatId: String(chatId),
+          },
+          select: { id: true },
+        }))) ||
+      existingPhoneUser ||
+      (await this.prisma.user.create({
+        data: {
+          phoneNumberHash,
+          phoneLast4: normalizedPhone.slice(-4),
+          phoneVerifiedAt: new Date(),
+          telegramUserId: String(telegramUserId),
+          telegramChatId: String(chatId),
+        },
+        select: { id: true },
+      }));
+
+    await this.prisma.phoneVerification.update({
+      where: { token },
+      data: {
+        status: 'VERIFIED',
+        userId: user.id,
+      },
+    });
+    await this.redis.raw.del(this.getTelegramChatTokenKey(chatId));
+
+    await this.sendTelegramMessage(chatId, 'Готово, номер привязан к Кто Там.', {
+      remove_keyboard: true,
+    });
+  }
+
+  private normalizePhoneNumber(value: string) {
+    const trimmed = value.trim();
+    const digits = trimmed.replace(/\D/g, '');
+
+    if (digits.length === 11 && digits.startsWith('8')) return `+7${digits.slice(1)}`;
+    if (digits.length >= 10 && digits.length <= 15) {
+      return trimmed.startsWith('+') ? `+${digits}` : `+${digits}`;
+    }
+
+    throw new BadRequestException('Invalid phone number');
+  }
+
+  private hashPhoneNumber(phoneNumber: string) {
+    const secret = process.env.PHONE_HASH_SECRET;
+    if (!secret) throw new BadRequestException('Missing PHONE_HASH_SECRET');
+    return createHash('sha256').update(`${secret}:${phoneNumber}`).digest('hex');
+  }
+
+  private getTelegramChatTokenKey(chatId: number) {
+    return `telegram-phone-verification:${chatId}`;
+  }
+
+  private async sendTelegramMessage(chatId: number, text: string, replyMarkup?: Record<string, unknown>) {
+    const token = process.env.TELEGRAM_APP_BOT_TOKEN;
+    if (!token) return;
+
+    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        reply_markup: replyMarkup,
+      }),
+    });
+  }
+}

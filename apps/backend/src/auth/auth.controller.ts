@@ -26,12 +26,14 @@ export class AuthController {
   @Get('ios/:provider')
   async iosAuth(
     @Param('provider') providerParam: string,
+    @Query('linkCode') linkCode: string | undefined,
     @Res() res: Response,
   ) {
     const provider = getProviderName(providerParam);
     if (!provider) throw new BadRequestException('Unknown provider');
 
-    const state = this.buildIosState();
+    const linkUserId = linkCode ? await this.sessionService.consumeMobileLinkCode(linkCode) : null;
+    const state = linkUserId ? this.buildIosLinkState(linkUserId) : this.buildIosState();
     if (provider === 'vk') {
       const pkce = this.authService.createVkPkce();
       res.setHeader('Set-Cookie', this.authService.buildVkPkceCookie(pkce.verifier));
@@ -145,8 +147,14 @@ export class AuthController {
     return `ios:${randomUUID()}`;
   }
 
+  private buildIosLinkState(userId: string) {
+    const state = this.authService.buildState(userId);
+    if (!state) throw new BadRequestException('Missing AUTH_STATE_SECRET');
+    return `ioslink:${state}`;
+  }
+
   private isIosState(state?: string) {
-    return typeof state === 'string' && state.startsWith('ios:');
+    return typeof state === 'string' && (state.startsWith('ios:') || state.startsWith('ioslink:'));
   }
 
   private buildIosRedirect(params: Record<string, string | boolean | undefined>) {
@@ -194,5 +202,23 @@ export class ApiUserController {
       sid,
       cookieName: this.sessionService.getCookieName(),
     };
+  }
+
+  @Post('oauth-link/:provider')
+  async createOAuthLink(
+    @Param('provider') providerParam: string,
+    @Req() req: Request,
+  ) {
+    const provider = getProviderName(providerParam);
+    if (!provider) throw new BadRequestException('Unknown provider');
+
+    const userId = await this.sessionService.getUserId(req);
+    if (!userId) throw new UnauthorizedException();
+
+    const linkCode = await this.sessionService.createMobileLinkCode(userId);
+    const base = process.env.AUTH_CALLBACK_BASE || 'https://whoisit.site';
+    const url = new URL(`${base.replace(/\/$/, '')}/auth/ios/${provider}`);
+    url.searchParams.set('linkCode', linkCode);
+    return { url: url.toString() };
   }
 }

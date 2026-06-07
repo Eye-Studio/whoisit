@@ -11,6 +11,7 @@ const SESSION_COOKIE_NAME = process.env.SESSION_COOKIE_NAME || 'whoisit_sid';
 const SESSION_TTL_SECONDS = Number(process.env.SESSION_TTL_SECONDS || 0);
 const PERSISTENT_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365 * 10;
 const MOBILE_AUTH_CODE_TTL_SECONDS = 10 * 60;
+const MOBILE_LINK_CODE_TTL_SECONDS = 10 * 60;
 
 @Injectable()
 export class SessionService {
@@ -63,6 +64,20 @@ export class SessionService {
     }
   }
 
+  async createMobileLinkCode(userId: string) {
+    const code = randomUUID();
+    await this.redis.raw.set(this.getMobileLinkCodeKey(code), userId, 'EX', MOBILE_LINK_CODE_TTL_SECONDS);
+    return code;
+  }
+
+  async consumeMobileLinkCode(code: string) {
+    const key = this.getMobileLinkCodeKey(code);
+    const userId = await this.redis.raw.get(key);
+    if (!userId) return null;
+    await this.redis.raw.del(key);
+    return userId;
+  }
+
   async destroySession(req: Request, res: Response) {
     const sid = this.getSessionIdFromRequest(req);
     if (sid) await this.redis.raw.del(this.getKey(sid));
@@ -102,6 +117,10 @@ export class SessionService {
 
   private getMobileAuthCodeKey(code: string) {
     return `mobile-auth:${code}`;
+  }
+
+  private getMobileLinkCodeKey(code: string) {
+    return `mobile-link:${code}`;
   }
 
   private buildCookie(value: string, maxAge = SESSION_TTL_SECONDS) {

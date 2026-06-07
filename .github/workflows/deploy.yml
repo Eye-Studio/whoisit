@@ -207,6 +207,10 @@ jobs:
             VK_CLIENT_SECRET=${{ secrets.OAUTH_VK_KEY }}
             YANDEX_CLIENT_ID=${{ secrets.OAUTH_YANDEX_CLIENT_ID }}
             YANDEX_CLIENT_SECRET=${{ secrets.OAUTH_YANDEX_SECRET }}
+            TELEGRAM_APP_BOT_TOKEN=${{ secrets.TELEGRAM_APP_BOT_TOKEN }}
+            TELEGRAM_BOT_USERNAME=${{ vars.TELEGRAM_BOT_USERNAME }}
+            TELEGRAM_WEBHOOK_SECRET=${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+            PHONE_HASH_SECRET=${{ secrets.PHONE_HASH_SECRET }}
 
             TURN_REALM=${{ vars.PROJECT_WHOISIT_DOMAIN }}
             TURN_SERVER_NAME=${{ vars.TURN_SERVER_NAME }}
@@ -235,7 +239,7 @@ jobs:
             docker compose -f docker-compose.prod.yml --env-file .env up -d --force-recreate --no-deps nginx
 
             # Migrations + seed
-            docker compose -f docker-compose.prod.yml --env-file .env exec -T backend pnpm migrate:deploy || true
+            docker compose -f docker-compose.prod.yml --env-file .env exec -T backend pnpm migrate:deploy
             # docker compose -f docker-compose.prod.yml --env-file .env exec -T backend pnpm seed || true
 
             docker compose -f docker-compose.prod.yml --env-file .env ps
