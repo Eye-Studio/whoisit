@@ -673,6 +673,14 @@ export default function App() {
     setFriendRequests([]);
     setSentFriendRequests([]);
     setAuthOpen(false);
+    setProfileOverlayOpen(false);
+    setViewedProfile(null);
+    window.history.replaceState({}, '', '/');
+  }
+
+  function openAuthFromProfile() {
+    setProfileOverlayOpen(false);
+    setAuthOpen(true);
   }
 
   async function loadSocialData() {
@@ -705,7 +713,6 @@ export default function App() {
 
       if (res.status === 401) {
         setViewedProfile(null);
-        setAuthOpen(true);
         return;
       }
 
@@ -1303,7 +1310,7 @@ export default function App() {
             {!profileLoading && !authUser && (
               <div className="profilePanel">
                 <div className="emptyText">Чтобы открыть контакт, нужно войти.</div>
-                <button className="authLogout neutral" onClick={() => setAuthOpen(true)}>
+                <button className="authLogout neutral" onClick={openAuthFromProfile}>
                   Войти
                 </button>
               </div>
