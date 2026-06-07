@@ -742,6 +742,13 @@ export default function App() {
     setAuthOpen(true);
   }
 
+  function closeProfileOverlay() {
+    setProfileOverlayOpen(false);
+    setViewedProfile(null);
+    setViewedProfileStatus('none');
+    window.history.replaceState({}, '', '/');
+  }
+
   async function loadSocialData() {
     const [friendsRes, requestsRes] = await Promise.all([
       fetch(`${BACKEND_URL}/api/friends`, { credentials: 'include' }),
@@ -1367,11 +1374,11 @@ export default function App() {
       )}
 
       {profileOverlayOpen && profileShareId && (
-        <div className="authOverlay profileOverlay" onClick={() => setProfileOverlayOpen(false)}>
+        <div className="authOverlay profileOverlay" onClick={closeProfileOverlay}>
           <div className="authModal publicProfileModal" onClick={(e) => e.stopPropagation()}>
             <div className="authHeader">
               <span className="authTitle">Профиль</span>
-              <button className="authClose" onClick={() => setProfileOverlayOpen(false)}>×</button>
+              <button className="authClose" onClick={closeProfileOverlay}>×</button>
             </div>
 
             {profileLoading && <div className="emptyText">Загружаю...</div>}
