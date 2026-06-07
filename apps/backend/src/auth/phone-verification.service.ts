@@ -81,7 +81,7 @@ export class PhoneVerificationService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    if (!verification || (verification.userId && verification.userId !== userId)) {
+    if (!verification || (userId && verification.userId && verification.userId !== userId)) {
       throw new UnauthorizedException();
     }
 
