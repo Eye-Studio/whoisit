@@ -51,6 +51,9 @@ export class AuthService {
     });
 
     if (state) params.set('state', state);
+    if (provider === 'apple') {
+      params.set('response_mode', 'form_post');
+    }
     if (provider === 'vk') {
       if (!vkChallenge) {
         throw new BadRequestException('VK PKCE challenge is missing');
@@ -108,10 +111,15 @@ export class AuthService {
     state?: string,
     vkVerifier?: string,
     vkDeviceId?: string,
+    providerUserPayload?: string,
   ) {
     const linkUserId = this.parseState(state);
     const token = await this.exchangeCode(provider, code, state, vkVerifier, vkDeviceId);
     const profile = await this.fetchProfile(provider, token);
+    if (provider === 'apple') {
+      const appleName = this.getAppleName(providerUserPayload);
+      if (appleName && !profile.name) profile.name = appleName;
+    }
     const verifiedPhone = this.getVerifiedPhone(profile);
     const verifiedPhoneHash = verifiedPhone ? this.hashPhoneNumber(verifiedPhone) : undefined;
     const phoneUser = verifiedPhoneHash
@@ -246,27 +254,34 @@ export class AuthService {
   }
 
   private getClientId(provider: ProviderName) {
-    const envKey =
-      provider === 'google'
-        ? 'GOOGLE_CLIENT_ID'
-        : provider === 'yandex'
-          ? 'YANDEX_CLIENT_ID'
-          : 'VK_CLIENT_ID';
+    const envKey = this.getProviderEnvKey(provider, 'CLIENT_ID');
     const value = process.env[envKey];
     if (!value) throw new BadRequestException(`Missing ${envKey}`);
     return value;
   }
 
   private getClientSecret(provider: ProviderName) {
-    const envKey =
-      provider === 'google'
-        ? 'GOOGLE_CLIENT_SECRET'
-        : provider === 'yandex'
-          ? 'YANDEX_CLIENT_SECRET'
-          : 'VK_CLIENT_SECRET';
+    if (provider === 'apple') return this.buildAppleClientSecret();
+
+    const envKey = this.getProviderEnvKey(provider, 'CLIENT_SECRET');
     const value = process.env[envKey];
     if (!value) throw new BadRequestException(`Missing ${envKey}`);
     return value;
+  }
+
+  private getProviderEnvKey(provider: ProviderName, suffix: 'CLIENT_ID' | 'CLIENT_SECRET') {
+    switch (provider) {
+      case 'google':
+        return `GOOGLE_${suffix}`;
+      case 'yandex':
+        return `YANDEX_${suffix}`;
+      case 'vk':
+        return `VK_${suffix}`;
+      case 'apple':
+        return `APPLE_${suffix}`;
+      case 'facebook':
+        return `FACEBOOK_${suffix}`;
+    }
   }
 
   private getCallbackUrl(provider: ProviderName) {
@@ -292,7 +307,7 @@ export class AuthService {
       redirect_uri: callbackUrl,
     });
 
-    if (provider === 'google' || provider === 'yandex' || provider === 'vk') {
+    if (provider === 'google' || provider === 'yandex' || provider === 'vk' || provider === 'apple') {
       body.set('grant_type', 'authorization_code');
     }
     if (provider === 'vk' && vkVerifier) {
@@ -322,6 +337,10 @@ export class AuthService {
         providerUserId: String(json.user_id),
         email: json.email,
       };
+    }
+
+    if (provider === 'apple') {
+      return { accessToken: json.access_token, idToken: json.id_token };
     }
 
     return { accessToken: json.access_token, idToken: json.id_token };
@@ -359,6 +378,35 @@ export class AuthService {
           : undefined,
         phoneNumber: json.default_phone?.number || json.default_phone?.phone_number,
         phoneNumberVerified: Boolean(json.default_phone?.number || json.default_phone?.phone_number),
+      };
+    }
+
+    if (provider === 'apple') {
+      const payload = this.decodeJwtPayload(token.idToken);
+      const providerUserId = payload?.sub;
+      if (!providerUserId) throw new BadRequestException('Apple user id missing');
+      return {
+        providerUserId: String(providerUserId),
+        email: this.cleanString(payload.email),
+        name: undefined,
+        avatarUrl: undefined,
+      };
+    }
+
+    if (provider === 'facebook') {
+      const fields = new URLSearchParams({
+        fields: 'id,name,email,picture.type(large)',
+        access_token: token.accessToken,
+      });
+      const res = await fetch(`https://graph.facebook.com/v20.0/me?${fields.toString()}`);
+      const json = await res.json();
+      if (!res.ok || json.error) throw new BadRequestException(json.error || json);
+      if (!json.id) throw new BadRequestException('Facebook user id missing');
+      return {
+        providerUserId: String(json.id),
+        email: this.cleanString(json.email),
+        name: this.cleanString(json.name),
+        avatarUrl: this.cleanString(json.picture?.data?.url),
       };
     }
 
@@ -401,6 +449,20 @@ export class AuthService {
     return trimmed || undefined;
   }
 
+  private getAppleName(rawUser?: string) {
+    if (!rawUser) return undefined;
+    try {
+      const parsed = JSON.parse(rawUser);
+      return (
+        this.compactName(parsed?.name?.firstName, parsed?.name?.lastName) ||
+        this.cleanString(parsed?.name?.firstName) ||
+        this.cleanString(parsed?.name?.lastName)
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
   private getAccountIdentity(
     accounts: Array<{ provider: string; providerUserId: string; email: string | null; name: string | null; avatarUrl: string | null }>,
   ) {
@@ -433,6 +495,8 @@ export class AuthService {
     }
     if (account.provider === 'google') return 'Google';
     if (account.provider === 'yandex') return 'Yandex';
+    if (account.provider === 'apple') return 'Apple';
+    if (account.provider === 'facebook') return 'Facebook';
     return this.cleanString(account.provider || undefined);
   }
 
@@ -463,5 +527,56 @@ export class AuthService {
       .replace(/\+/g, '-')
       .replace(/\//g, '_')
       .replace(/=+$/, '');
+  }
+
+  private buildAppleClientSecret() {
+    const teamId = process.env.APPLE_TEAM_ID;
+    const keyId = process.env.APPLE_KEY_ID;
+    const clientId = process.env.APPLE_CLIENT_ID;
+    const privateKey = this.getApplePrivateKey();
+    if (!teamId) throw new BadRequestException('Missing APPLE_TEAM_ID');
+    if (!keyId) throw new BadRequestException('Missing APPLE_KEY_ID');
+    if (!clientId) throw new BadRequestException('Missing APPLE_CLIENT_ID');
+
+    const now = Math.floor(Date.now() / 1000);
+    const header = this.toBase64Url(Buffer.from(JSON.stringify({ alg: 'ES256', kid: keyId, typ: 'JWT' })));
+    const payload = this.toBase64Url(
+      Buffer.from(
+        JSON.stringify({
+          iss: teamId,
+          iat: now,
+          exp: now + 60 * 60 * 24 * 30,
+          aud: 'https://appleid.apple.com',
+          sub: clientId,
+        }),
+      ),
+    );
+    const data = `${header}.${payload}`;
+    const signature = crypto.sign('sha256', Buffer.from(data), {
+      key: privateKey,
+      dsaEncoding: 'ieee-p1363',
+    });
+    return `${data}.${this.toBase64Url(signature)}`;
+  }
+
+  private getApplePrivateKey() {
+    const raw = process.env.APPLE_PRIVATE_KEY;
+    if (!raw) throw new BadRequestException('Missing APPLE_PRIVATE_KEY');
+    if (raw.includes('BEGIN PRIVATE KEY')) return raw.replace(/\\n/g, '\n');
+
+    try {
+      return Buffer.from(raw, 'base64').toString('utf8');
+    } catch {
+      return raw;
+    }
+  }
+
+  private decodeJwtPayload(token?: string) {
+    if (!token) return null;
+    const [, payload] = token.split('.');
+    if (!payload) return null;
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
+    return JSON.parse(Buffer.from(padded, 'base64').toString('utf8')) as Record<string, any>;
   }
 }

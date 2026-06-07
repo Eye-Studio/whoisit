@@ -1,4 +1,4 @@
-export type ProviderName = 'google' | 'yandex' | 'vk';
+export type ProviderName = 'google' | 'yandex' | 'vk' | 'apple' | 'facebook';
 
 export type OAuthProfile = {
   providerUserId: string;
@@ -35,9 +35,21 @@ export const PROVIDERS: Record<ProviderName, ProviderConfig> = {
     tokenUrl: 'https://id.vk.ru/oauth2/auth',
     scope: ['email', 'phone', 'photos'],
   },
+  apple: {
+    name: 'apple',
+    authorizeUrl: 'https://appleid.apple.com/auth/authorize',
+    tokenUrl: 'https://appleid.apple.com/auth/token',
+    scope: ['name', 'email'],
+  },
+  facebook: {
+    name: 'facebook',
+    authorizeUrl: 'https://www.facebook.com/v20.0/dialog/oauth',
+    tokenUrl: 'https://graph.facebook.com/v20.0/oauth/access_token',
+    scope: ['public_profile', 'email'],
+  },
 };
 
 export function getProviderName(value: string): ProviderName | null {
-  if (value === 'google' || value === 'yandex' || value === 'vk') return value;
+  if (value === 'google' || value === 'yandex' || value === 'vk' || value === 'apple' || value === 'facebook') return value;
   return null;
 }

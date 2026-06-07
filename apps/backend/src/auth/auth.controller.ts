@@ -51,6 +51,20 @@ export class AuthController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    return this.handleAuthRequest(providerParam, query, req, res);
+  }
+
+  @Post(':provider')
+  async authPost(
+    @Param('provider') providerParam: string,
+    @Body() body: any,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    return this.handleAuthRequest(providerParam, body, req, res);
+  }
+
+  private async handleAuthRequest(providerParam: string, query: any, req: Request, res: Response) {
     const provider = getProviderName(providerParam);
     if (!provider) throw new BadRequestException('Unknown provider');
 
@@ -93,6 +107,7 @@ export class AuthController {
       query.state as string | undefined,
       vkVerifier,
       query.device_id as string | undefined,
+      typeof query.user === 'string' ? query.user : undefined,
     );
     const mobileCode = isIosCallback
       ? await this.sessionService.createMobileAuthCode(result.userId)

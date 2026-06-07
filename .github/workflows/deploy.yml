@@ -207,6 +207,12 @@ jobs:
             VK_CLIENT_SECRET=${{ secrets.OAUTH_VK_KEY }}
             YANDEX_CLIENT_ID=${{ secrets.OAUTH_YANDEX_CLIENT_ID }}
             YANDEX_CLIENT_SECRET=${{ secrets.OAUTH_YANDEX_SECRET }}
+            APPLE_CLIENT_ID=${{ secrets.OAUTH_APPLE_CLIENT_ID }}
+            APPLE_TEAM_ID=${{ secrets.OAUTH_APPLE_TEAM_ID }}
+            APPLE_KEY_ID=${{ secrets.OAUTH_APPLE_KEY_ID }}
+            APPLE_PRIVATE_KEY=${{ secrets.OAUTH_APPLE_PRIVATE_KEY }}
+            FACEBOOK_CLIENT_ID=${{ secrets.OAUTH_FACEBOOK_CLIENT_ID }}
+            FACEBOOK_CLIENT_SECRET=${{ secrets.OAUTH_FACEBOOK_SECRET }}
             TELEGRAM_APP_BOT_TOKEN=${{ secrets.TELEGRAM_APP_BOT_TOKEN }}
             TELEGRAM_BOT_USERNAME=${{ vars.TELEGRAM_BOT_USERNAME }}
             TELEGRAM_WEBHOOK_SECRET=${{ secrets.TELEGRAM_WEBHOOK_SECRET }}

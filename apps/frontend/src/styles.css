@@ -525,6 +525,16 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   background: linear-gradient(135deg, #ffffff, #e7e7e7);
 }
 
+.authProvider-apple {
+  background: linear-gradient(135deg, #111, #000);
+  color: #fff;
+}
+
+.authProvider-facebook {
+  background: linear-gradient(135deg, #1877f2, #0b5fd3);
+  color: #fff;
+}
+
 .authProvider-vk {
   background: linear-gradient(135deg, #4c75a3, #3b5f86);
   color: #fff;
@@ -548,6 +558,16 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .providerLogo-google {
   color: #1f1f1f;
+  background: #fff;
+}
+
+.providerLogo-apple {
+  color: #111;
+  background: #fff;
+}
+
+.providerLogo-facebook {
+  color: #1877f2;
   background: #fff;
 }
 

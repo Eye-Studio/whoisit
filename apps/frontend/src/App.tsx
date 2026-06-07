@@ -687,9 +687,11 @@ export default function App() {
   const localPipFlingThresholdPxPerMs = 0.9;
   const localPipFlingProjectionMs = 180;
   const authProviders = [
+    { id: 'apple', label: 'Apple' },
     { id: 'yandex', label: 'Yandex' },
     { id: 'google', label: 'Google' },
     { id: 'vk', label: 'VK' },
+    { id: 'facebook', label: 'Facebook' },
   ] as const;
 
   async function loadCurrentUser() {
@@ -1622,6 +1624,8 @@ function getUserMeta(
   const account = user.accounts?.find((item) => item.provider);
   if (account?.provider === 'google') return 'Google';
   if (account?.provider === 'yandex') return 'Yandex';
+  if (account?.provider === 'apple') return 'Apple';
+  if (account?.provider === 'facebook') return 'Facebook';
   if (account?.provider) return account.provider;
 
   return fallback;
@@ -1660,7 +1664,23 @@ function getFriendshipActionLabel(status: FriendshipStatus) {
   }
 }
 
-const ProviderIcon = ({ provider }: { provider: 'google' | 'vk' | 'yandex' }) => {
+const ProviderIcon = ({ provider }: { provider: 'apple' | 'facebook' | 'google' | 'vk' | 'yandex' }) => {
+  if (provider === 'apple') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M16.37 1.43c0 1.18-.45 2.25-1.35 3.2-.98 1.02-2.06 1.59-3.2 1.49-.13-1.1.39-2.27 1.26-3.17.87-.91 2.32-1.6 3.29-1.52ZM20.68 17.16c-.54 1.25-.8 1.8-1.48 2.9-.96 1.46-2.31 3.28-3.98 3.3-1.49.02-1.87-.97-3.89-.96-2.02.01-2.42.98-3.9.96-1.67-.02-2.95-1.66-3.91-3.12-2.68-4.09-2.96-8.89-1.31-11.44 1.18-1.82 3.03-2.88 4.76-2.88 1.77 0 2.88.98 4.34.98 1.41 0 2.27-.98 4.31-.98 1.54 0 3.17.84 4.34 2.29-3.82 2.1-3.2 7.56.72 8.95Z" />
+      </svg>
+    );
+  }
+
+  if (provider === 'facebook') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.438H7.078v-3.49h3.047V9.416c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.236 2.686.236v2.97h-1.513c-1.49 0-1.956.93-1.956 1.886v2.262h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073Z" />
+      </svg>
+    );
+  }
+
   if (provider === 'google') {
     return (
       <svg viewBox="0 0 32 32" aria-hidden="true">

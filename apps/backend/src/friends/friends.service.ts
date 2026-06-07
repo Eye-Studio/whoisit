@@ -370,6 +370,8 @@ export class FriendsService {
     }
     if (account.provider === 'google') return 'Google';
     if (account.provider === 'yandex') return 'Yandex';
+    if (account.provider === 'apple') return 'Apple';
+    if (account.provider === 'facebook') return 'Facebook';
     return this.cleanString(account.provider);
   }
 
