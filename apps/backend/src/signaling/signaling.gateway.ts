@@ -10,6 +10,7 @@ import {
 import { Server, Socket } from 'socket.io';
 import { randomUUID } from 'crypto';
 import { SessionService } from '../auth/session.service';
+import { ApnsService } from '../notifications/apns.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 type SignalPayload =
@@ -48,6 +49,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   constructor(
     private prisma: PrismaService,
     private sessionService: SessionService,
+    private apnsService: ApnsService,
   ) {}
 
   private dequeueValidWaiting(): string | null {
@@ -196,8 +198,9 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       return;
     }
 
-    const calleeSockets = this.socketsByUserId.get(friendId);
-    if (!calleeSockets?.size) {
+    const calleeSockets = this.socketsByUserId.get(friendId) || new Set<string>();
+    const voipTokenCount = await this.prisma.iosVoipPushToken.count({ where: { userId: friendId } });
+    if (!calleeSockets.size && voipTokenCount === 0) {
       socket.emit('direct:unavailable', { reason: 'offline' });
       return;
     }
@@ -218,6 +221,9 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.directCalls.set(call.id, call);
 
     socket.emit('direct:outgoing', { callId: call.id, friendId });
+    if (caller) {
+      await this.apnsService.notifyIncomingCall(friendId, call.id, caller);
+    }
     for (const calleeSocketId of calleeSockets) {
       this.io.to(calleeSocketId).emit('direct:incoming', {
         callId: call.id,

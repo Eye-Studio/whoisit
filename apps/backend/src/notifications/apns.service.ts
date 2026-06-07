@@ -5,15 +5,25 @@ import { PrismaService } from '../prisma/prisma.service';
 
 type ApnsPayload = {
   aps: {
-    alert: {
+    alert?: {
       title: string;
       body: string;
     };
     sound?: string;
     badge?: number;
+    'content-available'?: 1;
   };
   url?: string;
   type?: string;
+  callId?: string;
+  caller?: {
+    id: string;
+    shareId: string;
+    displayName: string | null;
+    email: string | null;
+    avatarUrl: string | null;
+    phoneLast4: string | null;
+  } | null;
 };
 
 class ApnsSendError extends Error {
@@ -61,6 +71,34 @@ export class ApnsService {
     return { ok: true };
   }
 
+  async registerVoipToken(userId: string, token: string, environment = 'production') {
+    const normalized = this.normalizeToken(token);
+    if (!normalized) return { ok: false };
+    const normalizedEnvironment = this.normalizeEnvironment(environment);
+
+    await this.prisma.iosVoipPushToken.upsert({
+      where: { token: normalized },
+      create: { token: normalized, userId, environment: normalizedEnvironment },
+      update: { userId, environment: normalizedEnvironment },
+    });
+
+    return { ok: true };
+  }
+
+  async unregisterVoipToken(userId: string, token: string) {
+    const normalized = this.normalizeToken(token);
+    if (!normalized) return { ok: true };
+
+    await this.prisma.iosVoipPushToken.deleteMany({
+      where: {
+        userId,
+        token: normalized,
+      },
+    });
+
+    return { ok: true };
+  }
+
   async notifyFriendRequest(receiverId: string, senderName: string, senderShareId: string) {
     await this.notifyUser(receiverId, {
       aps: {
@@ -91,6 +129,40 @@ export class ApnsService {
     });
   }
 
+  async notifyIncomingCall(
+    receiverId: string,
+    callId: string,
+    caller: NonNullable<ApnsPayload['caller']>,
+  ) {
+    if (!this.isConfigured()) return;
+
+    const tokens = await this.prisma.iosVoipPushToken.findMany({
+      where: { userId: receiverId },
+      select: { token: true, environment: true },
+    });
+
+    await Promise.all(
+      tokens.map(({ token, environment }) =>
+        this.send(token, {
+          aps: {
+            'content-available': 1,
+          },
+          type: 'incoming_call',
+          callId,
+          caller,
+        }, environment, 'voip').catch(async (error) => {
+          if (this.shouldDeleteToken(error)) {
+            await this.prisma.iosVoipPushToken.deleteMany({ where: { token } });
+            this.logger.warn(`Removed invalid APNs VoIP token ${token.slice(0, 8)}…: ${String(error)}`);
+            return;
+          }
+
+          this.logger.warn(`APNs VoIP send failed for token ${token.slice(0, 8)}…: ${String(error)}`);
+        }),
+      ),
+    );
+  }
+
   private async notifyUser(receiverId: string, payload: ApnsPayload) {
     if (!this.isConfigured()) return;
 
@@ -118,13 +190,16 @@ export class ApnsService {
     return `https://${process.env.PROJECT_WHOISIT_DOMAIN || 'whoisit.site'}/u/${shareId}`;
   }
 
-  private async send(deviceToken: string, payload: ApnsPayload, environment: string) {
+  private async send(deviceToken: string, payload: ApnsPayload, environment: string, pushType: 'alert' | 'voip' = 'alert') {
     const bundleId = process.env.APNS_BUNDLE_ID;
     if (!bundleId) return;
 
     const useSandbox = this.normalizeEnvironment(environment) === 'sandbox';
     const host = useSandbox ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com';
     const jwt = this.getProviderToken();
+    const topic = pushType === 'voip'
+      ? process.env.APNS_VOIP_TOPIC || `${bundleId}.voip`
+      : bundleId;
 
     await new Promise<void>((resolve, reject) => {
       const client = connect(host);
@@ -132,8 +207,8 @@ export class ApnsService {
         ':method': 'POST',
         ':path': `/3/device/${deviceToken}`,
         authorization: `bearer ${jwt}`,
-        'apns-topic': bundleId,
-        'apns-push-type': 'alert',
+        'apns-topic': topic,
+        'apns-push-type': pushType,
         'apns-priority': '10',
         'content-type': 'application/json',
       });

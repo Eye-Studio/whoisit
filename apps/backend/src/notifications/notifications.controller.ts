@@ -27,4 +27,22 @@ export class NotificationsController {
     if (!userId) throw new UnauthorizedException();
     return this.apnsService.unregisterToken(userId, token || '');
   }
+
+  @Post('ios-voip-token')
+  async registerIosVoipToken(
+    @Body('token') token: string | undefined,
+    @Body('environment') environment: string | undefined,
+    @Req() req: Request,
+  ) {
+    const userId = await this.sessionService.getUserId(req);
+    if (!userId) throw new UnauthorizedException();
+    return this.apnsService.registerVoipToken(userId, token || '', environment || 'production');
+  }
+
+  @Delete('ios-voip-token')
+  async unregisterIosVoipToken(@Body('token') token: string | undefined, @Req() req: Request) {
+    const userId = await this.sessionService.getUserId(req);
+    if (!userId) throw new UnauthorizedException();
+    return this.apnsService.unregisterVoipToken(userId, token || '');
+  }
 }
