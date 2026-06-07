@@ -61,7 +61,7 @@ export class AuthService {
   buildVkPkceCookie(verifier: string) {
     const parts = [
       `vk_pkce_verifier=${encodeURIComponent(verifier)}`,
-      'Path=/auth/vk',
+      'Path=/auth',
       'HttpOnly',
       'SameSite=Lax',
       'Max-Age=600',
@@ -73,7 +73,7 @@ export class AuthService {
   clearVkPkceCookie() {
     const parts = [
       'vk_pkce_verifier=',
-      'Path=/auth/vk',
+      'Path=/auth',
       'HttpOnly',
       'SameSite=Lax',
       'Max-Age=0',

@@ -34,9 +34,10 @@ export class AuthController {
 
     const linkUserId = linkCode ? await this.sessionService.consumeMobileLinkCode(linkCode) : null;
     const state = linkUserId ? this.buildIosLinkState(linkUserId) : this.buildIosState();
+    res.append('Set-Cookie', this.buildIosOAuthFlowCookie(provider));
     if (provider === 'vk') {
       const pkce = this.authService.createVkPkce();
-      res.setHeader('Set-Cookie', this.authService.buildVkPkceCookie(pkce.verifier));
+      res.append('Set-Cookie', this.authService.buildVkPkceCookie(pkce.verifier));
       return res.redirect(this.authService.getAuthUrl(provider, state, pkce.challenge));
     }
 
@@ -54,7 +55,11 @@ export class AuthController {
     if (!provider) throw new BadRequestException('Unknown provider');
 
     if (query.error) {
-      if (this.isIosState(query.state as string | undefined)) {
+      if (this.isIosCallback(req, query.state as string | undefined, provider)) {
+        res.append('Set-Cookie', this.clearIosOAuthFlowCookie());
+        if (provider === 'vk') {
+          res.append('Set-Cookie', this.authService.clearVkPkceCookie());
+        }
         return res.redirect(
           this.buildIosRedirect({
             ok: false,
@@ -81,6 +86,7 @@ export class AuthController {
     }
 
     const vkVerifier = this.authService.getVkPkceVerifier(req.headers.cookie);
+    const isIosCallback = this.isIosCallback(req, query.state as string | undefined, provider);
     const result = await this.authService.handleCallback(
       provider,
       code,
@@ -88,14 +94,17 @@ export class AuthController {
       vkVerifier,
       query.device_id as string | undefined,
     );
-    const mobileCode = this.isIosState(query.state as string | undefined)
+    const mobileCode = isIosCallback
       ? await this.sessionService.createMobileAuthCode(result.userId)
       : await this.sessionService.createSession(res, result.userId);
     if (provider === 'vk') {
       res.append('Set-Cookie', this.authService.clearVkPkceCookie());
     }
+    if (isIosCallback) {
+      res.append('Set-Cookie', this.clearIosOAuthFlowCookie());
+    }
 
-    if (this.isIosState(query.state as string | undefined)) {
+    if (isIosCallback) {
       return res.redirect(
         this.buildIosRedirect({
           ok: true,
@@ -155,6 +164,44 @@ export class AuthController {
 
   private isIosState(state?: string) {
     return typeof state === 'string' && (state.startsWith('ios:') || state.startsWith('ioslink:'));
+  }
+
+  private isIosCallback(req: Request, state: string | undefined, provider: string) {
+    if (this.isIosState(state)) return true;
+    return this.getCookie(req.headers.cookie, 'whoisit_ios_oauth') === provider;
+  }
+
+  private buildIosOAuthFlowCookie(provider: string) {
+    const parts = [
+      `whoisit_ios_oauth=${encodeURIComponent(provider)}`,
+      'Path=/auth',
+      'HttpOnly',
+      'SameSite=Lax',
+      'Max-Age=600',
+    ];
+    if (process.env.NODE_ENV === 'production') parts.push('Secure');
+    return parts.join('; ');
+  }
+
+  private clearIosOAuthFlowCookie() {
+    const parts = [
+      'whoisit_ios_oauth=',
+      'Path=/auth',
+      'HttpOnly',
+      'SameSite=Lax',
+      'Max-Age=0',
+    ];
+    if (process.env.NODE_ENV === 'production') parts.push('Secure');
+    return parts.join('; ');
+  }
+
+  private getCookie(cookieHeader: string | undefined, name: string) {
+    if (!cookieHeader) return undefined;
+    for (const cookie of cookieHeader.split(';')) {
+      const [cookieName, ...rest] = cookie.trim().split('=');
+      if (cookieName === name) return decodeURIComponent(rest.join('='));
+    }
+    return undefined;
   }
 
   private buildIosRedirect(params: Record<string, string | boolean | undefined>) {
