@@ -109,6 +109,11 @@ type SentFriendRequest = {
   createdAt: string;
 };
 
+type IncomingDirectCall = {
+  callId: string;
+  from: PublicUser;
+};
+
 type PhoneVerificationStart = {
   token: string;
   telegramUrl?: string | null;
@@ -183,6 +188,7 @@ export default function App() {
     if (!socketRef.current) return;
     if (joiningRef.current) return;
     joiningRef.current = true;
+    autoMatchRef.current = true;
     try {
       await ensureLocalMedia();
       await join();
@@ -385,7 +391,33 @@ export default function App() {
 
       if (autoMatchRef.current) {
         safeJoin();
+      } else {
+        setStatus('idle');
       }
+    });
+    s.on('direct:incoming', (data: IncomingDirectCall) => {
+      setIncomingCall(data);
+    });
+    s.on('direct:cancelled', (data: { callId: string }) => {
+      setIncomingCall((call) => (call?.callId === data.callId ? null : call));
+      setOutgoingCallId((callId) => (callId === data.callId ? null : callId));
+    });
+    s.on('direct:outgoing', (data: { callId: string }) => {
+      setOutgoingCallId(data.callId);
+      setStatus('waiting');
+    });
+    s.on('direct:accepted', (data: { callId: string }) => {
+      setOutgoingCallId((callId) => (callId === data.callId ? null : callId));
+    });
+    s.on('direct:declined', (data: { callId: string }) => {
+      setOutgoingCallId((callId) => (callId === data.callId ? null : callId));
+      setStatus('idle');
+      setAuthError('Друг отклонил звонок');
+    });
+    s.on('direct:unavailable', () => {
+      setOutgoingCallId(null);
+      setStatus('idle');
+      setAuthError('Друг сейчас недоступен для звонка');
     });
 
     return () => {
@@ -419,6 +451,8 @@ export default function App() {
   const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
   const [sentFriendRequests, setSentFriendRequests] = useState<SentFriendRequest[]>([]);
   const [friendsOpen, setFriendsOpen] = useState(false);
+  const [incomingCall, setIncomingCall] = useState<IncomingDirectCall | null>(null);
+  const [outgoingCallId, setOutgoingCallId] = useState<string | null>(null);
   const [profileOverlayOpen, setProfileOverlayOpen] = useState(false);
   const [viewedProfile, setViewedProfile] = useState<PublicUser | null>(null);
   const [viewedProfileStatus, setViewedProfileStatus] = useState<FriendshipStatus>('none');
@@ -714,6 +748,36 @@ export default function App() {
     });
     if (!res.ok) return;
     await loadSocialData();
+  }
+
+  async function callFriend(friend: PublicUser) {
+    const socket = socketRef.current;
+    if (!socket || !socketReady) {
+      setAuthError('Соединение еще не готово');
+      return;
+    }
+
+    autoMatchRef.current = false;
+    setFriendsOpen(false);
+    setAuthError(null);
+    await ensureLocalMedia();
+    socket.emit('direct:call', { friendId: friend.id });
+  }
+
+  async function acceptIncomingCall() {
+    const socket = socketRef.current;
+    if (!socket || !incomingCall) return;
+    autoMatchRef.current = false;
+    await ensureLocalMedia();
+    socket.emit('direct:accept', { callId: incomingCall.callId });
+    setIncomingCall(null);
+  }
+
+  function declineIncomingCall() {
+    const socket = socketRef.current;
+    if (!socket || !incomingCall) return;
+    socket.emit('direct:decline', { callId: incomingCall.callId });
+    setIncomingCall(null);
   }
 
   async function startPhoneVerification() {
@@ -1215,6 +1279,7 @@ export default function App() {
                       <div>{getUserName(friend)}</div>
                       <span>{friend.email || (friend.phoneLast4 ? `•••• ${friend.phoneLast4}` : 'Друг')}</span>
                     </div>
+                    <button className="miniAction" onClick={() => void callFriend(friend)}>☎</button>
                   </div>
                 ))}
               </div>
@@ -1266,6 +1331,24 @@ export default function App() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {incomingCall && (
+        <div className="incomingCallToast">
+          <div className="personAvatar">{getUserInitial(incomingCall.from)}</div>
+          <div className="incomingCallInfo">
+            <b>{getUserName(incomingCall.from)}</b>
+            <span>Звонит тебе</span>
+          </div>
+          <button className="callDecline" onClick={declineIncomingCall}>×</button>
+          <button className="callAccept" onClick={() => void acceptIncomingCall()}>✓</button>
+        </div>
+      )}
+
+      {outgoingCallId && status === 'waiting' && (
+        <div className="outgoingCallToast">
+          Звоним другу...
         </div>
       )}
       

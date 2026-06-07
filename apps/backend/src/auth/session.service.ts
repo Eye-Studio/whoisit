@@ -86,6 +86,15 @@ export class SessionService {
 
   async getUserId(req: Request) {
     const sid = this.getSessionIdFromRequest(req);
+    return this.getUserIdFromSessionId(sid);
+  }
+
+  async getUserIdFromCookieHeader(cookieHeader: string | undefined) {
+    const sid = this.getSessionIdFromCookieHeader(cookieHeader);
+    return this.getUserIdFromSessionId(sid);
+  }
+
+  private async getUserIdFromSessionId(sid: string | null) {
     if (!sid) return null;
     const raw = await this.redis.raw.get(this.getKey(sid));
     if (!raw) return null;
@@ -101,7 +110,10 @@ export class SessionService {
   }
 
   private getSessionIdFromRequest(req: Request) {
-    const cookieHeader = req.headers.cookie;
+    return this.getSessionIdFromCookieHeader(req.headers.cookie);
+  }
+
+  private getSessionIdFromCookieHeader(cookieHeader: string | undefined) {
     if (!cookieHeader) return null;
     const cookies = cookieHeader.split(';');
     for (const pair of cookies) {

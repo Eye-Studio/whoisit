@@ -8,6 +8,8 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { randomUUID } from 'crypto';
+import { SessionService } from '../auth/session.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 type SignalPayload =
@@ -15,6 +17,13 @@ type SignalPayload =
   | { type: 'answer'; sdp: RTCSessionDescriptionInit }
   | { type: 'ice'; candidate: RTCIceCandidateInit }
   | { type: 'hangup' };
+
+type DirectCall = {
+  id: string;
+  callerSocketId: string;
+  callerUserId: string;
+  calleeUserId: string;
+};
 
 @WebSocketGateway({
   cors: {
@@ -32,7 +41,14 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   // пары: socketId -> peerSocketId
   private peerBySocket = new Map<string, string>();
 
-  constructor(private prisma: PrismaService) {}
+  private userIdBySocket = new Map<string, string>();
+  private socketsByUserId = new Map<string, Set<string>>();
+  private directCalls = new Map<string, DirectCall>();
+
+  constructor(
+    private prisma: PrismaService,
+    private sessionService: SessionService,
+  ) {}
 
   private dequeueValidWaiting(): string | null {
     while (this.waitingQueue.length) {
@@ -63,6 +79,49 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       this.io.to(peer).emit('peer:ended');
     }
     this.io.to(socketId).emit('peer:ended');
+  }
+
+  private bindUserSocket(socketId: string, userId: string) {
+    this.userIdBySocket.set(socketId, userId);
+    const sockets = this.socketsByUserId.get(userId) || new Set<string>();
+    sockets.add(socketId);
+    this.socketsByUserId.set(userId, sockets);
+  }
+
+  private unbindUserSocket(socketId: string) {
+    const userId = this.userIdBySocket.get(socketId);
+    if (!userId) return;
+
+    this.userIdBySocket.delete(socketId);
+    const sockets = this.socketsByUserId.get(userId);
+    sockets?.delete(socketId);
+    if (!sockets?.size) this.socketsByUserId.delete(userId);
+  }
+
+  private async areFriends(userId: string, friendId: string) {
+    const friendship = await this.prisma.friendship.findUnique({
+      where: {
+        userId_friendId: {
+          userId,
+          friendId,
+        },
+      },
+    });
+    return Boolean(friendship);
+  }
+
+  private cancelDirectCallsForSocket(socketId: string) {
+    for (const [callId, call] of this.directCalls) {
+      if (call.callerSocketId !== socketId && !this.socketsByUserId.get(call.calleeUserId)?.has(socketId)) {
+        continue;
+      }
+
+      this.directCalls.delete(callId);
+      this.io.to(call.callerSocketId).emit('direct:cancelled', { callId });
+      for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
+        this.io.to(calleeSocketId).emit('direct:cancelled', { callId });
+      }
+    }
   }
 
   @SubscribeMessage('join')
@@ -120,17 +179,132 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     socket.to(data.to).emit('signal', { from: socket.id, payload: data.payload });
   }
 
+  @SubscribeMessage('direct:call')
+  async onDirectCall(
+    @MessageBody() data: { friendId?: string },
+    @ConnectedSocket() socket: Socket,
+  ) {
+    const callerUserId = this.userIdBySocket.get(socket.id);
+    const friendId = data.friendId;
+    if (!callerUserId || !friendId || callerUserId === friendId) {
+      socket.emit('direct:unavailable', { reason: 'unauthorized' });
+      return;
+    }
+
+    if (!(await this.areFriends(callerUserId, friendId))) {
+      socket.emit('direct:unavailable', { reason: 'not_friends' });
+      return;
+    }
+
+    const calleeSockets = this.socketsByUserId.get(friendId);
+    if (!calleeSockets?.size) {
+      socket.emit('direct:unavailable', { reason: 'offline' });
+      return;
+    }
+
+    this.removeFromWaiting(socket.id);
+    this.endCall(socket.id);
+
+    const caller = await this.prisma.user.findUnique({
+      where: { id: callerUserId },
+      select: { id: true, shareId: true, displayName: true, email: true, phoneLast4: true, avatarUrl: true },
+    });
+    const call: DirectCall = {
+      id: randomUUID(),
+      callerSocketId: socket.id,
+      callerUserId,
+      calleeUserId: friendId,
+    };
+    this.directCalls.set(call.id, call);
+
+    socket.emit('direct:outgoing', { callId: call.id, friendId });
+    for (const calleeSocketId of calleeSockets) {
+      this.io.to(calleeSocketId).emit('direct:incoming', {
+        callId: call.id,
+        from: caller,
+      });
+    }
+  }
+
+  @SubscribeMessage('direct:accept')
+  async onDirectAccept(
+    @MessageBody() data: { callId?: string },
+    @ConnectedSocket() socket: Socket,
+  ) {
+    const userId = this.userIdBySocket.get(socket.id);
+    const call = data.callId ? this.directCalls.get(data.callId) : null;
+    if (!userId || !call || call.calleeUserId !== userId) return;
+    if (!this.io.sockets.sockets.get(call.callerSocketId)) {
+      this.directCalls.delete(call.id);
+      socket.emit('direct:cancelled', { callId: call.id });
+      return;
+    }
+
+    this.directCalls.delete(call.id);
+    this.removeFromWaiting(socket.id);
+    this.removeFromWaiting(call.callerSocketId);
+    this.endCall(socket.id);
+    this.endCall(call.callerSocketId);
+
+    this.peerBySocket.set(call.callerSocketId, socket.id);
+    this.peerBySocket.set(socket.id, call.callerSocketId);
+    await this.setStatus(call.callerSocketId, 'IN_CALL');
+    await this.setStatus(socket.id, 'IN_CALL');
+
+    this.io.to(call.callerSocketId).emit('direct:accepted', { callId: call.id, peerId: socket.id });
+    this.io.to(call.callerSocketId).emit('match:found', { peerId: socket.id, role: 'caller', direct: true });
+    socket.emit('match:found', { peerId: call.callerSocketId, role: 'callee', direct: true });
+
+    for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
+      if (calleeSocketId !== socket.id) this.io.to(calleeSocketId).emit('direct:cancelled', { callId: call.id });
+    }
+  }
+
+  @SubscribeMessage('direct:decline')
+  onDirectDecline(
+    @MessageBody() data: { callId?: string },
+    @ConnectedSocket() socket: Socket,
+  ) {
+    const userId = this.userIdBySocket.get(socket.id);
+    const call = data.callId ? this.directCalls.get(data.callId) : null;
+    if (!userId || !call || call.calleeUserId !== userId) return;
+
+    this.directCalls.delete(call.id);
+    this.io.to(call.callerSocketId).emit('direct:declined', { callId: call.id });
+    for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
+      this.io.to(calleeSocketId).emit('direct:cancelled', { callId: call.id });
+    }
+  }
+
+  @SubscribeMessage('direct:cancel')
+  onDirectCancel(
+    @MessageBody() data: { callId?: string },
+    @ConnectedSocket() socket: Socket,
+  ) {
+    const call = data.callId ? this.directCalls.get(data.callId) : null;
+    if (!call || call.callerSocketId !== socket.id) return;
+
+    this.directCalls.delete(call.id);
+    for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
+      this.io.to(calleeSocketId).emit('direct:cancelled', { callId: call.id });
+    }
+  }
+
   // Socket.IO lifecycle
   async handleConnection(socket: Socket) {
     console.log('[ws] connected', socket.id);
+    const userId = await this.sessionService.getUserIdFromCookieHeader(socket.handshake.headers.cookie);
+    if (userId) this.bindUserSocket(socket.id, userId);
     await this.setStatus(socket.id, 'IDLE');
-    socket.emit('ready', { socketId: socket.id });
+    socket.emit('ready', { socketId: socket.id, authenticated: Boolean(userId) });
   }
 
   async handleDisconnect(socket: Socket) {
     console.log('[ws] disconnected', socket.id);
     this.removeFromWaiting(socket.id);
+    this.cancelDirectCallsForSocket(socket.id);
     this.endCall(socket.id);
+    this.unbindUserSocket(socket.id);
     await this.prisma.socketSession.deleteMany({ where: { socketId: socket.id } });
   }
 }
