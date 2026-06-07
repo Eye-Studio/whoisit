@@ -94,6 +94,7 @@ type CurrentUser = {
   email?: string | null;
   avatarUrl?: string | null;
   phoneLast4?: string | null;
+  profileLabel?: string | null;
   phoneVerifiedAt?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -107,6 +108,7 @@ type PublicUser = {
   email?: string | null;
   avatarUrl?: string | null;
   phoneLast4?: string | null;
+  profileLabel?: string | null;
 };
 
 type FriendshipStatus = 'self' | 'friends' | 'incoming_pending' | 'outgoing_pending' | 'none';
@@ -1225,9 +1227,7 @@ export default function App() {
                   <UserAvatar user={authUser} className="profileAvatar" />
                   <div>
                     <div className="profileName">{getUserName(authUser)}</div>
-                    <div className="profileMeta">
-                      {authUser.email || (authUser.phoneLast4 ? `•••• ${authUser.phoneLast4}` : 'Профиль Кто Там')}
-                    </div>
+                    <div className="profileMeta">{getUserMeta(authUser)}</div>
                   </div>
                 </div>
 
@@ -1238,35 +1238,40 @@ export default function App() {
 
                 {phoneHint && <div className="authHint">{phoneHint}</div>}
 
-                <div className="socialSection">
-                  <div className="socialTitle">Заявки</div>
-                  {friendRequests.length === 0 && <div className="emptyText">Пока пусто</div>}
-                  {friendRequests.map((request) => (
-                    <div className="personRow" key={request.id}>
-                      <UserAvatar user={request.sender} />
-                      <div className="personInfo">
-                        <div>{getUserName(request.sender)}</div>
-                        <span>{request.sender.email || 'Хочет добавить тебя'}</span>
-                      </div>
-                      <button className="miniAction" onClick={() => void resolveFriendRequest(request.id, 'approve')}>✓</button>
-                      <button className="miniAction muted" onClick={() => void resolveFriendRequest(request.id, 'reject')}>×</button>
-                    </div>
-                  ))}
-                  {sentFriendRequests.length > 0 && (
-                    <>
-                      <div className="socialSubtitle">Отправленные</div>
-                      {sentFriendRequests.map((request) => (
-                        <div className="personRow" key={request.id}>
-                          <UserAvatar user={request.receiver} />
-                          <div className="personInfo">
-                            <div>{getUserName(request.receiver)}</div>
-                            <span>Ждем подтверждения</span>
+                {(friendRequests.length > 0 || sentFriendRequests.length > 0) && (
+                  <div className="socialSection">
+                    {friendRequests.length > 0 && (
+                      <>
+                        <div className="socialTitle">Заявки</div>
+                        {friendRequests.map((request) => (
+                          <div className="personRow" key={request.id}>
+                            <UserAvatar user={request.sender} />
+                            <div className="personInfo">
+                              <div>{getUserName(request.sender)}</div>
+                              <span>{getUserMeta(request.sender)}</span>
+                            </div>
+                            <button className="miniAction" onClick={() => void resolveFriendRequest(request.id, 'approve')}>✓</button>
+                            <button className="miniAction muted" onClick={() => void resolveFriendRequest(request.id, 'reject')}>×</button>
                           </div>
-                        </div>
-                      ))}
-                    </>
-                  )}
-                </div>
+                        ))}
+                      </>
+                    )}
+                    {sentFriendRequests.length > 0 && (
+                      <>
+                        <div className={friendRequests.length > 0 ? 'socialSubtitle' : 'socialTitle'}>Отправленные</div>
+                        {sentFriendRequests.map((request) => (
+                          <div className="personRow" key={request.id}>
+                            <UserAvatar user={request.receiver} />
+                            <div className="personInfo">
+                              <div>{getUserName(request.receiver)}</div>
+                              <span>Ждем подтверждения</span>
+                            </div>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
 
                 <div className="socialSection">
                   <div className="socialTitle">Друзья</div>
@@ -1276,7 +1281,7 @@ export default function App() {
                       <UserAvatar user={friend} />
                       <div className="personInfo">
                         <div>{getUserName(friend)}</div>
-                        <span>{friend.email || (friend.phoneLast4 ? `•••• ${friend.phoneLast4}` : 'Друг')}</span>
+                        <span>{getUserMeta(friend, 'Друг')}</span>
                       </div>
                     </div>
                   ))}
@@ -1306,35 +1311,40 @@ export default function App() {
             </div>
 
             <div className="profilePanel">
-              <div className="socialSection">
-                <div className="socialTitle">Заявки</div>
-                {friendRequests.length === 0 && <div className="emptyText">Новых заявок нет</div>}
-                {friendRequests.map((request) => (
-                  <div className="personRow" key={request.id}>
-                    <UserAvatar user={request.sender} />
-                    <div className="personInfo">
-                      <div>{getUserName(request.sender)}</div>
-                      <span>{request.sender.email || 'Хочет добавить тебя'}</span>
-                    </div>
-                    <button className="miniAction" onClick={() => void resolveFriendRequest(request.id, 'approve')}>✓</button>
-                    <button className="miniAction muted" onClick={() => void resolveFriendRequest(request.id, 'reject')}>×</button>
-                  </div>
-                ))}
-                {sentFriendRequests.length > 0 && (
-                  <>
-                    <div className="socialSubtitle">Отправленные</div>
-                    {sentFriendRequests.map((request) => (
-                      <div className="personRow" key={request.id}>
-                        <UserAvatar user={request.receiver} />
-                        <div className="personInfo">
-                          <div>{getUserName(request.receiver)}</div>
-                          <span>Ждем подтверждения</span>
+              {(friendRequests.length > 0 || sentFriendRequests.length > 0) && (
+                <div className="socialSection">
+                  {friendRequests.length > 0 && (
+                    <>
+                      <div className="socialTitle">Заявки</div>
+                      {friendRequests.map((request) => (
+                        <div className="personRow" key={request.id}>
+                          <UserAvatar user={request.sender} />
+                          <div className="personInfo">
+                            <div>{getUserName(request.sender)}</div>
+                            <span>{getUserMeta(request.sender)}</span>
+                          </div>
+                          <button className="miniAction" onClick={() => void resolveFriendRequest(request.id, 'approve')}>✓</button>
+                          <button className="miniAction muted" onClick={() => void resolveFriendRequest(request.id, 'reject')}>×</button>
                         </div>
-                      </div>
-                    ))}
-                  </>
-                )}
-              </div>
+                      ))}
+                    </>
+                  )}
+                  {sentFriendRequests.length > 0 && (
+                    <>
+                      <div className={friendRequests.length > 0 ? 'socialSubtitle' : 'socialTitle'}>Отправленные</div>
+                      {sentFriendRequests.map((request) => (
+                        <div className="personRow" key={request.id}>
+                          <UserAvatar user={request.receiver} />
+                          <div className="personInfo">
+                            <div>{getUserName(request.receiver)}</div>
+                            <span>Ждем подтверждения</span>
+                          </div>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
 
               <div className="socialSection">
                 <div className="socialTitle">Мои друзья</div>
@@ -1344,7 +1354,7 @@ export default function App() {
                     <UserAvatar user={friend} />
                     <div className="personInfo">
                       <div>{getUserName(friend)}</div>
-                      <span>{friend.email || (friend.phoneLast4 ? `•••• ${friend.phoneLast4}` : 'Друг')}</span>
+                      <span>{getUserMeta(friend, 'Друг')}</span>
                     </div>
                     <button className="miniAction" onClick={() => void callFriend(friend)}>☎</button>
                   </div>
@@ -1381,9 +1391,7 @@ export default function App() {
                   <UserAvatar user={viewedProfile} className="profileAvatar" />
                   <div>
                     <div className="profileName">{getUserName(viewedProfile)}</div>
-                    <div className="profileMeta">
-                      {viewedProfile.email || (viewedProfile.phoneLast4 ? `•••• ${viewedProfile.phoneLast4}` : 'Контакт Кто Там')}
-                    </div>
+                    <div className="profileMeta">{getUserMeta(viewedProfile, 'Контакт Кто Там')}</div>
                   </div>
                 </div>
 
@@ -1591,6 +1599,25 @@ const ClickAwayListener = ({ onClickAway, children, ...props }: PropsWithChildre
 
 function getUserName(user: Pick<PublicUser, 'displayName' | 'email' | 'phoneLast4'>) {
   return user.displayName || user.email || (user.phoneLast4 ? `Пользователь •••• ${user.phoneLast4}` : 'Пользователь Кто Там');
+}
+
+function getUserMeta(
+  user: Pick<PublicUser, 'email' | 'phoneLast4' | 'profileLabel'> & { accounts?: CurrentUserAccount[] },
+  fallback = 'Профиль Кто Там',
+) {
+  if (user.email) return user.email;
+  if (user.phoneLast4) return `•••• ${user.phoneLast4}`;
+  if (user.profileLabel) return user.profileLabel;
+
+  const vkAccount = user.accounts?.find((account) => account.provider === 'vk' && account.providerUserId);
+  if (vkAccount) return `VK ID ${vkAccount.providerUserId}`;
+
+  const account = user.accounts?.find((item) => item.provider);
+  if (account?.provider === 'google') return 'Google';
+  if (account?.provider === 'yandex') return 'Yandex';
+  if (account?.provider) return account.provider;
+
+  return fallback;
 }
 
 function getUserInitial(user: Pick<PublicUser, 'displayName' | 'email' | 'phoneLast4'>) {

@@ -10,6 +10,7 @@ type PublicUser = {
   email: string | null;
   avatarUrl: string | null;
   phoneLast4: string | null;
+  profileLabel?: string | null;
 };
 
 type PublicUserRecord = PublicUser & {
@@ -328,7 +329,7 @@ export class FriendsService {
   }
 
   private getDisplayName(user: PublicUser) {
-    return user.displayName || user.email || (user.phoneLast4 ? `Пользователь •••• ${user.phoneLast4}` : 'Пользователь Кто Там');
+    return user.displayName || user.email || user.profileLabel || (user.phoneLast4 ? `Пользователь •••• ${user.phoneLast4}` : 'Пользователь Кто Там');
   }
 
   private toPublicUser(user: PublicUserRecord): PublicUser {
@@ -339,6 +340,7 @@ export class FriendsService {
       email: publicUser.email || identity.email || null,
       displayName: publicUser.displayName || identity.name || null,
       avatarUrl: publicUser.avatarUrl || identity.avatarUrl || null,
+      profileLabel: identity.label,
     };
   }
 
@@ -347,12 +349,28 @@ export class FriendsService {
     const emailAccount = accounts.find((account) => this.cleanString(account.email));
     const avatarAccount = accounts.find((account) => this.cleanString(account.avatarUrl));
     const vkAccount = accounts.find((account) => account.provider === 'vk');
+    const labeledAccount = accounts.find((account) => {
+      if (account.provider === 'vk') return this.cleanString(account.providerUserId);
+      return this.cleanString(account.provider);
+    });
 
     return {
       name: this.cleanString(namedAccount?.name) || (vkAccount ? `VK ID ${vkAccount.providerUserId}` : null),
       email: this.cleanString(emailAccount?.email),
       avatarUrl: this.cleanString(avatarAccount?.avatarUrl),
+      label: this.getAccountLabel(labeledAccount),
     };
+  }
+
+  private getAccountLabel(account?: NonNullable<PublicUserRecord['accounts']>[number]) {
+    if (!account) return null;
+    if (account.provider === 'vk') {
+      const id = this.cleanString(account.providerUserId);
+      return id ? `VK ID ${id}` : 'VK';
+    }
+    if (account.provider === 'google') return 'Google';
+    if (account.provider === 'yandex') return 'Yandex';
+    return this.cleanString(account.provider);
   }
 
   private cleanString(value?: string | null) {

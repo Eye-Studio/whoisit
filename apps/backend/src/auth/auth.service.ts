@@ -34,6 +34,7 @@ export class AuthService {
       email: user.email || accountIdentity.email,
       displayName: user.displayName || accountIdentity.name,
       avatarUrl: user.avatarUrl || accountIdentity.avatarUrl,
+      profileLabel: accountIdentity.label,
     };
   }
 
@@ -407,6 +408,10 @@ export class AuthService {
     const emailAccount = accounts.find((account) => this.cleanString(account.email || undefined));
     const avatarAccount = accounts.find((account) => this.cleanString(account.avatarUrl || undefined));
     const vkAccount = accounts.find((account) => account.provider === 'vk');
+    const labeledAccount = accounts.find((account) => {
+      if (account.provider === 'vk') return this.cleanString(account.providerUserId || undefined);
+      return this.cleanString(account.provider || undefined);
+    });
 
     return {
       name:
@@ -414,7 +419,21 @@ export class AuthService {
         (vkAccount ? `VK ID ${vkAccount.providerUserId}` : undefined),
       email: this.cleanString(emailAccount?.email || undefined),
       avatarUrl: this.cleanString(avatarAccount?.avatarUrl || undefined),
+      label: this.getAccountLabel(labeledAccount),
     };
+  }
+
+  private getAccountLabel(
+    account?: { provider: string; providerUserId: string; email: string | null; name: string | null; avatarUrl: string | null },
+  ) {
+    if (!account) return undefined;
+    if (account.provider === 'vk') {
+      const id = this.cleanString(account.providerUserId || undefined);
+      return id ? `VK ID ${id}` : 'VK';
+    }
+    if (account.provider === 'google') return 'Google';
+    if (account.provider === 'yandex') return 'Yandex';
+    return this.cleanString(account.provider || undefined);
   }
 
   private getVerifiedPhone(profile: OAuthProfile) {
