@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
 import './index.css';
 
-export const Space = () => {
+type SpaceMood = 'idle' | 'incoming' | 'outgoing';
+
+export const Space = ({ mood = 'idle' }: { mood?: SpaceMood }) => {
   const space = useRef<HTMLDivElement>(null!);
   const layer = useRef<HTMLDivElement>(null!);
 
@@ -111,7 +113,7 @@ export const Space = () => {
   }, []);
 
   return (
-    <div className="space" id="space" ref={space}>
+    <div className={`space space--${mood}`} id="space" ref={space}>
       <div className="space__bg" />
 
       <div className="viewport__layer">

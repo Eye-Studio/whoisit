@@ -838,83 +838,93 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   width: min(460px, calc(100vw - 32px));
 }
 
-.incomingCallToast,
-.outgoingCallToast {
+.directCallScreen {
   position: fixed;
   z-index: 70;
   left: 50%;
-  top: max(18px, env(safe-area-inset-top));
+  bottom: max(22px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  width: min(460px, calc(100vw - 24px));
+  width: min(420px, calc(100vw - 28px));
   border: 1px solid rgba(255,255,255,0.16);
-  border-radius: 18px;
-  background: rgba(16,19,29,0.92);
-  box-shadow: 0 18px 60px rgba(0,0,0,0.44);
+  border-radius: 30px;
+  background: rgba(16,19,29,0.72);
+  box-shadow: 0 20px 70px rgba(0,0,0,0.48);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   animation: authPop 0.18s ease both;
-}
-
-.incomingCallToast {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 42px 42px;
-  gap: 10px;
-  align-items: center;
-  padding: 12px;
+  justify-items: center;
+  gap: 14px;
+  padding: 22px 22px 20px;
 }
 
-.incomingCallInfo {
+.directCallScreen.incoming {
+  box-shadow:
+    0 24px 80px rgba(0,0,0,0.5),
+    0 0 52px rgba(49, 214, 117, .16);
+}
+
+.directCallScreen.outgoing {
+  box-shadow:
+    0 24px 80px rgba(0,0,0,0.5),
+    0 0 52px rgba(255, 205, 68, .16);
+}
+
+.directCallAvatar {
+  width: 76px;
+  height: 76px;
+  border-radius: 26px;
+  box-shadow: 0 16px 34px rgba(0,0,0,0.38);
+}
+
+.directCallInfo {
   min-width: 0;
   display: grid;
-  gap: 2px;
+  gap: 4px;
+  text-align: center;
+  max-width: 100%;
 }
 
-.incomingCallInfo b,
-.incomingCallInfo span {
+.directCallInfo b,
+.directCallInfo span {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.incomingCallInfo span {
+.directCallInfo b {
+  font-size: 22px;
+  line-height: 1.12;
+  font-weight: 950;
+}
+
+.directCallInfo span {
   color: rgba(255,255,255,0.68);
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.directCallActions {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
 }
 
 .callAccept,
 .callDecline {
-  width: 42px;
-  height: 42px;
+  width: 58px;
+  height: 58px;
   border: 0;
   border-radius: 50%;
   color: #fff;
   cursor: pointer;
-  font-size: 22px;
+  font-size: 28px;
   font-weight: 900;
+  display: grid;
+  place-items: center;
 }
 
 .callAccept { background: #21c45d; }
 .callDecline { background: #ff3b30; }
-
-.outgoingCallToast {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px 12px 18px;
-  color: rgba(255,255,255,0.86);
-  font-weight: 800;
-}
-
-.outgoingCallToast button {
-  border: 0;
-  border-radius: 999px;
-  padding: 8px 12px;
-  background: rgba(255,255,255,0.12);
-  color: #fff;
-  cursor: pointer;
-  font-weight: 800;
-}
 
 .authJson {
   margin: 0;

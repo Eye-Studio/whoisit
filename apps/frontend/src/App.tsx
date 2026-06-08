@@ -253,6 +253,7 @@ export default function App() {
     cleanupPeer('idle');
     mediaContext?.stop();
     setOutgoingCallId(null);
+    setOutgoingCallFriend(null);
     setIncomingCall(null);
     setStatus('idle');
     setCallMode('roulette');
@@ -452,6 +453,7 @@ export default function App() {
     s.on('direct:cancelled', (data: { callId: string }) => {
       setIncomingCall((call) => (call?.callId === data.callId ? null : call));
       setOutgoingCallId((callId) => (callId === data.callId ? null : callId));
+      setOutgoingCallFriend(null);
       cleanupPeer('idle');
       mediaContext?.stop();
       setCallMode('roulette');
@@ -462,9 +464,11 @@ export default function App() {
     });
     s.on('direct:accepted', (data: { callId: string }) => {
       setOutgoingCallId((callId) => (callId === data.callId ? null : callId));
+      setOutgoingCallFriend(null);
     });
     s.on('direct:declined', (data: { callId: string }) => {
       setOutgoingCallId((callId) => (callId === data.callId ? null : callId));
+      setOutgoingCallFriend(null);
       cleanupPeer('idle');
       mediaContext?.stop();
       setStatus('idle');
@@ -473,6 +477,7 @@ export default function App() {
     });
     s.on('direct:unavailable', () => {
       setOutgoingCallId(null);
+      setOutgoingCallFriend(null);
       cleanupPeer('idle');
       mediaContext?.stop();
       setStatus('idle');
@@ -496,7 +501,6 @@ export default function App() {
       : status === 'waiting'
         ? 'dotWaiting'
         : 'dotIdle';
-
   const [controls, showControls] = useState(true);
 
   const [sinkId, setSinkId] = useState<string>('default');
@@ -513,6 +517,8 @@ export default function App() {
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [incomingCall, setIncomingCall] = useState<IncomingDirectCall | null>(null);
   const [outgoingCallId, setOutgoingCallId] = useState<string | null>(null);
+  const [outgoingCallFriend, setOutgoingCallFriend] = useState<PublicUser | null>(null);
+  const spaceMood: 'idle' | 'incoming' | 'outgoing' = incomingCall ? 'incoming' : outgoingCallId && status === 'waiting' ? 'outgoing' : 'idle';
   const [profileOverlayOpen, setProfileOverlayOpen] = useState(false);
   const [viewedProfile, setViewedProfile] = useState<PublicUser | null>(null);
   const [viewedProfileStatus, setViewedProfileStatus] = useState<FriendshipStatus>('none');
@@ -841,6 +847,7 @@ export default function App() {
 
     autoMatchRef.current = false;
     setCallMode('direct');
+    setOutgoingCallFriend(friend);
     setFriendsOpen(false);
     setAuthError(null);
     await ensureLocalMedia();
@@ -1124,7 +1131,7 @@ export default function App() {
 
   return (
     <div className="stage" onClick={() => showControls(val => !val)}>
-      <Space />
+      <Space mood={spaceMood} />
       <video ref={remoteVideoRef} className={`remoteVideo ${remoteFit} ${dotClass === 'dotInCall' ? 'visible' : ''}`} autoPlay playsInline />
       
       <div
@@ -1425,21 +1432,29 @@ export default function App() {
       )}
 
       {incomingCall && (
-        <div className="incomingCallToast">
-          <UserAvatar user={incomingCall.from} />
-          <div className="incomingCallInfo">
+        <div className="directCallScreen incoming">
+          <UserAvatar user={incomingCall.from} className="directCallAvatar" />
+          <div className="directCallInfo">
             <b>{getUserName(incomingCall.from)}</b>
             <span>Звонит тебе</span>
           </div>
-          <button className="callDecline" onClick={declineIncomingCall}>×</button>
-          <button className="callAccept" onClick={() => void acceptIncomingCall()}>✓</button>
+          <div className="directCallActions">
+            <button className="callDecline" onClick={declineIncomingCall} title="Отклонить">×</button>
+            <button className="callAccept" onClick={() => void acceptIncomingCall()} title="Принять">✓</button>
+          </div>
         </div>
       )}
 
       {outgoingCallId && status === 'waiting' && (
-        <div className="outgoingCallToast">
-          <span>Звоним другу...</span>
-          <button onClick={stopCurrentCall}>Отменить</button>
+        <div className="directCallScreen outgoing">
+          {outgoingCallFriend && <UserAvatar user={outgoingCallFriend} className="directCallAvatar" />}
+          <div className="directCallInfo">
+            <b>{outgoingCallFriend ? getUserName(outgoingCallFriend) : 'Звоним'}</b>
+            <span>Ждем ответа</span>
+          </div>
+          <div className="directCallActions">
+            <button className="callDecline" onClick={stopCurrentCall} title="Отменить">×</button>
+          </div>
         </div>
       )}
       
