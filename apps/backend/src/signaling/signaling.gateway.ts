@@ -217,7 +217,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   }
 
   @SubscribeMessage('signal')
-  onSignal(
+  async onSignal(
     @MessageBody() data: { to: string; payload: SignalPayload },
     @ConnectedSocket() socket: Socket,
   ) {
@@ -226,6 +226,11 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     if (!peer || peer !== data.to) return;
 
     socket.to(data.to).emit('signal', { from: socket.id, payload: data.payload });
+    if (data.payload.type === 'hangup') {
+      this.endCall(socket.id);
+      await this.setStatus(socket.id, 'IDLE');
+      await this.setStatus(peer, 'IDLE');
+    }
   }
 
   @SubscribeMessage('direct:call')
