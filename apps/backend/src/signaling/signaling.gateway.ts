@@ -77,12 +77,12 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
   private endCall(socketId: string) {
     const peer = this.peerBySocket.get(socketId);
-    if (peer) {
-      this.peerBySocket.delete(socketId);
-      this.peerBySocket.delete(peer);
+    if (!peer) return;
 
-      this.io.to(peer).emit('peer:ended');
-    }
+    this.peerBySocket.delete(socketId);
+    this.peerBySocket.delete(peer);
+
+    this.io.to(peer).emit('peer:ended');
     this.io.to(socketId).emit('peer:ended');
   }
 
