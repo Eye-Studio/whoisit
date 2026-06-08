@@ -11,6 +11,7 @@ import {
 import { Server, Socket } from 'socket.io';
 import { randomUUID } from 'crypto';
 import { SessionService } from '../auth/session.service';
+import { CallsService } from '../calls/calls.service';
 import { ApnsService } from '../notifications/apns.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -53,6 +54,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     private prisma: PrismaService,
     private sessionService: SessionService,
     private apnsService: ApnsService,
+    private callsService: CallsService,
   ) {}
 
   private dequeueValidWaiting(): string | null {
@@ -159,13 +161,18 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     });
   }
 
-  private cancelDirectCallsForSocket(socketId: string) {
+  private async cancelDirectCallsForSocket(socketId: string) {
     for (const [callId, call] of this.directCalls) {
       if (call.callerSocketId !== socketId && !this.socketsByUserId.get(call.calleeUserId)?.has(socketId)) {
         continue;
       }
 
       this.directCalls.delete(callId);
+      if (call.callerSocketId === socketId) {
+        await this.callsService.markCallerCancelled(call.id, call.callerUserId, call.calleeUserId);
+      } else {
+        await this.callsService.markUnavailable(call.id, call.callerUserId, call.calleeUserId);
+      }
       this.io.to(call.callerSocketId).emit('direct:cancelled', { callId });
       for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
         this.io.to(calleeSocketId).emit('direct:cancelled', { callId });
@@ -259,6 +266,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
     if (this.isUserBusy(friendId)) {
       const callId = randomUUID();
+      await this.callsService.markBusy(callId, callerUserId, friendId);
       await this.notifyBusyMissedCall(friendId, callId, caller);
       socket.emit('direct:unavailable', { reason: 'busy' });
       return;
@@ -270,6 +278,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       `direct:call caller=${callerUserId} friend=${friendId} onlineSockets=${calleeSockets.size} voipTokens=${voipTokenCount}`,
     );
     if (!calleeSockets.size && voipTokenCount === 0) {
+      await this.callsService.markUnavailable(randomUUID(), callerUserId, friendId);
       socket.emit('direct:unavailable', { reason: 'offline' });
       return;
     }
@@ -284,6 +293,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       calleeUserId: friendId,
     };
     this.directCalls.set(call.id, call);
+    await this.callsService.startDirectCall(call.id, callerUserId, friendId);
     this.logger.log(`direct:call created callId=${call.id} callerSocket=${socket.id}`);
 
     socket.emit('direct:outgoing', { callId: call.id, friendId });
@@ -308,11 +318,13 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     if (!userId || !call || call.calleeUserId !== userId) return;
     if (!this.io.sockets.sockets.get(call.callerSocketId)) {
       this.directCalls.delete(call.id);
+      await this.callsService.markUnavailable(call.id, call.callerUserId, call.calleeUserId);
       socket.emit('direct:cancelled', { callId: call.id });
       return;
     }
 
     this.directCalls.delete(call.id);
+    await this.callsService.markAnswered(call.id, call.callerUserId, call.calleeUserId);
     this.removeFromWaiting(socket.id);
     this.removeFromWaiting(call.callerSocketId);
     this.endCall(socket.id);
@@ -333,7 +345,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   }
 
   @SubscribeMessage('direct:decline')
-  onDirectDecline(
+  async onDirectDecline(
     @MessageBody() data: { callId?: string },
     @ConnectedSocket() socket: Socket,
   ) {
@@ -342,6 +354,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     if (!userId || !call || call.calleeUserId !== userId) return;
 
     this.directCalls.delete(call.id);
+    await this.callsService.markDeclined(call.id, call.callerUserId, call.calleeUserId);
     this.io.to(call.callerSocketId).emit('direct:declined', { callId: call.id });
     for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
       this.io.to(calleeSocketId).emit('direct:cancelled', { callId: call.id });
@@ -349,7 +362,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   }
 
   @SubscribeMessage('direct:cancel')
-  onDirectCancel(
+  async onDirectCancel(
     @MessageBody() data: { callId?: string },
     @ConnectedSocket() socket: Socket,
   ) {
@@ -357,6 +370,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     if (!call || call.callerSocketId !== socket.id) return;
 
     this.directCalls.delete(call.id);
+    await this.callsService.markCallerCancelled(call.id, call.callerUserId, call.calleeUserId);
     for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
       this.io.to(calleeSocketId).emit('direct:cancelled', { callId: call.id });
     }
@@ -374,7 +388,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   async handleDisconnect(socket: Socket) {
     console.log('[ws] disconnected', socket.id);
     this.removeFromWaiting(socket.id);
-    this.cancelDirectCallsForSocket(socket.id);
+    await this.cancelDirectCallsForSocket(socket.id);
     this.endCall(socket.id);
     this.unbindUserSocket(socket.id);
     await this.prisma.socketSession.deleteMany({ where: { socketId: socket.id } });

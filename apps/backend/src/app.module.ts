@@ -5,8 +5,9 @@ import { AuthModule } from './auth/auth.module';
 import { RedisModule } from './redis/redis.module';
 import { FriendsModule } from './friends/friends.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { CallsModule } from './calls/calls.module';
 
 @Module({
-  imports: [PrismaModule, SignalingModule, AuthModule, RedisModule, FriendsModule, NotificationsModule],
+  imports: [PrismaModule, SignalingModule, AuthModule, RedisModule, FriendsModule, NotificationsModule, CallsModule],
 })
 export class AppModule {}

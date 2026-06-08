@@ -1,0 +1,93 @@
+import { Injectable } from '@nestjs/common';
+import { CallOutcome } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+
+@Injectable()
+export class CallsService {
+  constructor(private prisma: PrismaService) {}
+
+  async startDirectCall(callId: string, callerId: string, calleeId: string) {
+    await this.prisma.$transaction([
+      this.prisma.callLog.upsert({
+        where: { userId_callId: { userId: callerId, callId } },
+        update: { peerId: calleeId, direction: 'OUTGOING', outcome: 'RINGING', endedAt: null },
+        create: {
+          callId,
+          userId: callerId,
+          peerId: calleeId,
+          direction: 'OUTGOING',
+          outcome: 'RINGING',
+        },
+      }),
+      this.prisma.callLog.upsert({
+        where: { userId_callId: { userId: calleeId, callId } },
+        update: { peerId: callerId, direction: 'INCOMING', outcome: 'RINGING', endedAt: null },
+        create: {
+          callId,
+          userId: calleeId,
+          peerId: callerId,
+          direction: 'INCOMING',
+          outcome: 'RINGING',
+        },
+      }),
+    ]);
+  }
+
+  async markAnswered(callId: string, callerId: string, calleeId: string) {
+    await this.finishPair(callId, callerId, calleeId, 'ANSWERED', 'ANSWERED');
+  }
+
+  async markDeclined(callId: string, callerId: string, calleeId: string) {
+    await this.finishPair(callId, callerId, calleeId, 'OUTGOING_UNANSWERED', 'INCOMING_DECLINED');
+  }
+
+  async markCallerCancelled(callId: string, callerId: string, calleeId: string) {
+    await this.finishPair(callId, callerId, calleeId, 'OUTGOING_CANCELLED', 'INCOMING_MISSED');
+  }
+
+  async markBusy(callId: string, callerId: string, calleeId: string) {
+    await this.startDirectCall(callId, callerId, calleeId);
+    await this.finishPair(callId, callerId, calleeId, 'OUTGOING_BUSY', 'INCOMING_MISSED');
+  }
+
+  async markUnavailable(callId: string, callerId: string, calleeId: string) {
+    await this.startDirectCall(callId, callerId, calleeId);
+    await this.finishPair(callId, callerId, calleeId, 'OUTGOING_UNANSWERED', 'INCOMING_MISSED');
+  }
+
+  async listForUser(userId: string, limit = 50) {
+    const take = Math.min(Math.max(limit, 1), 100);
+    const calls = await this.prisma.callLog.findMany({
+      where: { userId, outcome: { not: 'RINGING' } },
+      orderBy: { startedAt: 'desc' },
+      take,
+      include: {
+        peer: {
+          select: { id: true, shareId: true, displayName: true, email: true, phoneLast4: true, avatarUrl: true },
+        },
+      },
+    });
+
+    return { calls };
+  }
+
+  private async finishPair(
+    callId: string,
+    callerId: string,
+    calleeId: string,
+    callerOutcome: CallOutcome,
+    calleeOutcome: CallOutcome,
+  ) {
+    const endedAt = new Date();
+    await this.prisma.$transaction([
+      this.prisma.callLog.updateMany({
+        where: { callId, userId: callerId },
+        data: { outcome: callerOutcome, endedAt },
+      }),
+      this.prisma.callLog.updateMany({
+        where: { callId, userId: calleeId },
+        data: { outcome: calleeOutcome, endedAt },
+      }),
+    ]);
+  }
+}

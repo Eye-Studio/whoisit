@@ -26,6 +26,8 @@ model User {
   receivedFriendRequests FriendRequest[] @relation("FriendRequestReceiver")
   friendships        Friendship[]        @relation("FriendshipUser")
   friendedBy         Friendship[]        @relation("FriendshipFriend")
+  callLogs           CallLog[]           @relation("CallLogUser")
+  peerCallLogs       CallLog[]           @relation("CallLogPeer")
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 }
@@ -121,6 +123,23 @@ model Friendship {
   @@index([friendId])
 }
 
+model CallLog {
+  id        String        @id @default(uuid())
+  callId    String
+  userId    String
+  peerId    String
+  direction CallDirection
+  outcome   CallOutcome
+  startedAt DateTime      @default(now())
+  endedAt   DateTime?
+  user      User          @relation("CallLogUser", fields: [userId], references: [id])
+  peer      User          @relation("CallLogPeer", fields: [peerId], references: [id])
+
+  @@unique([userId, callId])
+  @@index([userId, startedAt])
+  @@index([peerId])
+}
+
 enum UserStatus {
   IDLE
   MATCHING
@@ -137,4 +156,19 @@ enum FriendRequestStatus {
   PENDING
   ACCEPTED
   REJECTED
+}
+
+enum CallDirection {
+  INCOMING
+  OUTGOING
+}
+
+enum CallOutcome {
+  RINGING
+  ANSWERED
+  INCOMING_MISSED
+  INCOMING_DECLINED
+  OUTGOING_CANCELLED
+  OUTGOING_UNANSWERED
+  OUTGOING_BUSY
 }
