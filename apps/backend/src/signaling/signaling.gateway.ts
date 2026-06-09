@@ -13,6 +13,7 @@ import { randomUUID } from 'crypto';
 import { SessionService } from '../auth/session.service';
 import { CallsService } from '../calls/calls.service';
 import { ApnsService } from '../notifications/apns.service';
+import { FcmService } from '../notifications/fcm.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 type SignalPayload =
@@ -54,6 +55,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     private prisma: PrismaService,
     private sessionService: SessionService,
     private apnsService: ApnsService,
+    private fcmService: FcmService,
     private callsService: CallsService,
   ) {}
 
@@ -146,6 +148,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   ) {
     if (!caller) return;
     await this.apnsService.notifyMissedCall(receiverId, callId, caller);
+    await this.fcmService.notifyMissedCall(receiverId, callId, caller);
     for (const calleeSocketId of this.socketsByUserId.get(receiverId) || []) {
       this.io.to(calleeSocketId).emit('direct:missed', {
         callId,
@@ -274,10 +277,11 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
     const calleeSockets = this.socketsByUserId.get(friendId) || new Set<string>();
     const voipTokenCount = await this.prisma.iosVoipPushToken.count({ where: { userId: friendId } });
+    const androidTokenCount = await this.fcmService.countTokens(friendId);
     this.logger.log(
-      `direct:call caller=${callerUserId} friend=${friendId} onlineSockets=${calleeSockets.size} voipTokens=${voipTokenCount}`,
+      `direct:call caller=${callerUserId} friend=${friendId} onlineSockets=${calleeSockets.size} voipTokens=${voipTokenCount} androidTokens=${androidTokenCount}`,
     );
-    if (!calleeSockets.size && voipTokenCount === 0) {
+    if (!calleeSockets.size && voipTokenCount === 0 && androidTokenCount === 0) {
       await this.callsService.markUnavailable(randomUUID(), callerUserId, friendId);
       socket.emit('direct:unavailable', { reason: 'offline' });
       return;
@@ -299,6 +303,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     socket.emit('direct:outgoing', { callId: call.id, friendId });
     if (caller) {
       await this.apnsService.notifyIncomingCall(friendId, call.id, caller);
+      await this.fcmService.notifyIncomingCall(friendId, call.id, caller);
     }
     for (const calleeSocketId of calleeSockets) {
       this.io.to(calleeSocketId).emit('direct:incoming', {
@@ -380,7 +385,10 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   async handleConnection(socket: Socket) {
     console.log('[ws] connected', socket.id);
     const userId = await this.sessionService.getUserIdFromCookieHeader(socket.handshake.headers.cookie);
-    if (userId) this.bindUserSocket(socket.id, userId);
+    if (userId) {
+      this.bindUserSocket(socket.id, userId);
+      await this.emitPendingDirectCalls(socket, userId);
+    }
     await this.setStatus(socket.id, 'IDLE');
     socket.emit('ready', { socketId: socket.id, authenticated: Boolean(userId) });
   }
@@ -392,5 +400,16 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.endCall(socket.id);
     this.unbindUserSocket(socket.id);
     await this.prisma.socketSession.deleteMany({ where: { socketId: socket.id } });
+  }
+
+  private async emitPendingDirectCalls(socket: Socket, userId: string) {
+    for (const call of this.directCalls.values()) {
+      if (call.calleeUserId !== userId) continue;
+      const caller = await this.getPublicUser(call.callerUserId);
+      socket.emit('direct:incoming', {
+        callId: call.id,
+        from: caller,
+      });
+    }
   }
 }

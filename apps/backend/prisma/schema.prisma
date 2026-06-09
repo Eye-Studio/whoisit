@@ -22,6 +22,7 @@ model User {
   phoneVerifications PhoneVerification[]
   iosPushTokens      IosPushToken[]
   iosVoipPushTokens  IosVoipPushToken[]
+  androidPushTokens  AndroidPushToken[]
   sentFriendRequests FriendRequest[]     @relation("FriendRequestSender")
   receivedFriendRequests FriendRequest[] @relation("FriendRequestReceiver")
   friendships        Friendship[]        @relation("FriendshipUser")
@@ -48,6 +49,17 @@ model IosVoipPushToken {
   id        String   @id @default(uuid())
   token     String   @unique
   environment String  @default("production")
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model AndroidPushToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
   userId    String
   user      User     @relation(fields: [userId], references: [id])
   createdAt DateTime @default(now())

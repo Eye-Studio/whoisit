@@ -2,12 +2,14 @@ import { Body, Controller, Delete, Post, Req, UnauthorizedException } from '@nes
 import { Request } from 'express';
 import { SessionService } from '../auth/session.service';
 import { ApnsService } from './apns.service';
+import { FcmService } from './fcm.service';
 
 @Controller('api/notifications')
 export class NotificationsController {
   constructor(
     private sessionService: SessionService,
     private apnsService: ApnsService,
+    private fcmService: FcmService,
   ) {}
 
   @Post('ios-token')
@@ -44,5 +46,19 @@ export class NotificationsController {
     const userId = await this.sessionService.getUserId(req);
     if (!userId) throw new UnauthorizedException();
     return this.apnsService.unregisterVoipToken(userId, token || '');
+  }
+
+  @Post('android-token')
+  async registerAndroidToken(@Body('token') token: string | undefined, @Req() req: Request) {
+    const userId = await this.sessionService.getUserId(req);
+    if (!userId) throw new UnauthorizedException();
+    return this.fcmService.registerToken(userId, token || '');
+  }
+
+  @Delete('android-token')
+  async unregisterAndroidToken(@Body('token') token: string | undefined, @Req() req: Request) {
+    const userId = await this.sessionService.getUserId(req);
+    if (!userId) throw new UnauthorizedException();
+    return this.fcmService.unregisterToken(userId, token || '');
   }
 }

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { ApnsService } from '../notifications/apns.service';
+import { FcmService } from '../notifications/fcm.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 type PublicUser = {
@@ -28,6 +29,7 @@ export class FriendsService {
   constructor(
     private prisma: PrismaService,
     private apnsService: ApnsService,
+    private fcmService: FcmService,
   ) {}
 
   async getPublicProfile(viewerId: string, shareId: string) {
@@ -99,6 +101,7 @@ export class FriendsService {
       if (sender) {
         const publicSender = this.toPublicUser(sender);
         await this.apnsService.notifyFriendRequest(receiver.id, this.getDisplayName(publicSender), publicSender.shareId);
+        await this.fcmService.notifyFriendRequest(receiver.id, this.getDisplayName(publicSender), publicSender.shareId);
       }
     }
 
@@ -237,6 +240,11 @@ export class FriendsService {
     if (receiver) {
       const publicReceiver = this.toPublicUser(receiver);
       await this.apnsService.notifyFriendRequestAccepted(
+        request.senderId,
+        this.getDisplayName(publicReceiver),
+        publicReceiver.shareId,
+      );
+      await this.fcmService.notifyFriendRequestAccepted(
         request.senderId,
         this.getDisplayName(publicReceiver),
         publicReceiver.shareId,
