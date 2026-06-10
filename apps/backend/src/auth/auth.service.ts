@@ -103,9 +103,11 @@ export class AuthService {
       params.set('code_challenge_method', 'S256');
     }
     if (provider === 'sber') {
-      params.set('client_type', process.env.SBER_CLIENT_TYPE || 'PRIVATE');
+      if (!state) params.set('state', crypto.randomUUID());
       params.set('nonce', crypto.randomUUID());
-      params.set('app', 'false');
+      if (process.env.SBER_CLIENT_TYPE) params.set('client_type', process.env.SBER_CLIENT_TYPE);
+      if (process.env.SBER_AUTH_APP) params.set('app', process.env.SBER_AUTH_APP);
+      if (process.env.SBER_IS_CLOUD === 'true') params.set('isCloud', 'true');
     }
 
     return `${config.authorizeUrl}?${params.toString()}`;
