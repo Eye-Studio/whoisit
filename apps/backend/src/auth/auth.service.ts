@@ -1,5 +1,7 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import * as crypto from 'crypto';
+import { readFileSync } from 'fs';
+import * as https from 'https';
 import { PrismaService } from '../prisma/prisma.service';
 import { OAuthProfile, ProviderName, PROVIDERS } from './auth.providers';
 
@@ -8,11 +10,18 @@ type TokenResponse = {
   idToken?: string;
   providerUserId?: string;
   email?: string;
+  sberRqUid?: string;
 };
 
 type VkPkce = {
   verifier: string;
   challenge: string;
+};
+
+type SberResponse = {
+  ok: boolean;
+  status: number;
+  json: any;
 };
 
 @Injectable()
@@ -92,6 +101,11 @@ export class AuthService {
       }
       params.set('code_challenge', vkChallenge);
       params.set('code_challenge_method', 'S256');
+    }
+    if (provider === 'sber') {
+      params.set('client_type', process.env.SBER_CLIENT_TYPE || 'PRIVATE');
+      params.set('nonce', crypto.randomUUID());
+      params.set('app', 'false');
     }
 
     return `${config.authorizeUrl}?${params.toString()}`;
@@ -313,6 +327,8 @@ export class AuthService {
         return `APPLE_${suffix}`;
       case 'facebook':
         return `FACEBOOK_${suffix}`;
+      case 'sber':
+        return `SBER_${suffix}`;
     }
   }
 
@@ -330,16 +346,16 @@ export class AuthService {
   ): Promise<TokenResponse> {
     const callbackUrl = this.getCallbackUrl(provider);
     const clientId = this.getClientId(provider);
-    const clientSecret = this.getClientSecret(provider);
+    const clientSecret = provider === 'sber' ? process.env.SBER_CLIENT_SECRET : this.getClientSecret(provider);
 
     const body = new URLSearchParams({
       code,
       client_id: clientId,
-      client_secret: clientSecret,
       redirect_uri: callbackUrl,
     });
+    if (clientSecret) body.set('client_secret', clientSecret);
 
-    if (provider === 'google' || provider === 'yandex' || provider === 'vk' || provider === 'apple') {
+    if (provider === 'google' || provider === 'yandex' || provider === 'vk' || provider === 'apple' || provider === 'sber') {
       body.set('grant_type', 'authorization_code');
     }
     if (provider === 'vk' && vkVerifier) {
@@ -350,6 +366,25 @@ export class AuthService {
     }
     if (provider === 'vk' && state) {
       body.set('state', state);
+    }
+
+    if (provider === 'sber') {
+      const rquid = this.createSberRqUid();
+      const res = await this.requestSberJson(PROVIDERS[provider].tokenUrl, {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/x-www-form-urlencoded',
+          rquid,
+        },
+        body: body.toString(),
+      });
+      if (!res.ok) throw new BadRequestException(res.json);
+      return {
+        accessToken: res.json.access_token,
+        idToken: res.json.id_token,
+        sberRqUid: rquid,
+      };
     }
 
     const res = await fetch(PROVIDERS[provider].tokenUrl, {
@@ -442,6 +477,38 @@ export class AuthService {
       };
     }
 
+    if (provider === 'sber') {
+      const rquid = token.sberRqUid || this.createSberRqUid();
+      const res = await this.requestSberJson(process.env.SBER_USERINFO_URL || 'https://oauth.sber.ru/ru/prod/sberbankid/v2.1/userinfo', {
+        method: 'GET',
+        headers: {
+          accept: 'application/json',
+          authorization: `Bearer ${token.accessToken}`,
+          'x-introspect-rquid': rquid,
+        },
+      });
+      if (!res.ok) throw new BadRequestException(res.json);
+
+      await this.completeSberAuth(token.accessToken, rquid);
+
+      const payload = this.decodeJwtPayload(token.idToken);
+      const providerUserId = res.json.sub || payload?.sub;
+      if (!providerUserId) throw new BadRequestException('Sber user id missing');
+
+      const name =
+        this.compactNameParts(res.json.given_name, res.json.middle_name, res.json.family_name) ||
+        this.cleanString(res.json.name);
+
+      return {
+        providerUserId: String(providerUserId),
+        email: this.cleanString(res.json.email),
+        name,
+        avatarUrl: undefined,
+        phoneNumber: this.cleanString(res.json.phone_number),
+        phoneNumberVerified: Boolean(res.json.phone_number),
+      };
+    }
+
     const vkProfileBody = new URLSearchParams({
       access_token: token.accessToken,
       client_id: this.getClientId('vk'),
@@ -476,6 +543,10 @@ export class AuthService {
     return this.cleanString([firstName, lastName].filter(Boolean).join(' '));
   }
 
+  private compactNameParts(...parts: Array<string | undefined>) {
+    return this.cleanString(parts.filter(Boolean).join(' '));
+  }
+
   private cleanString(value?: string) {
     const trimmed = value?.trim();
     return trimmed || undefined;
@@ -502,14 +573,17 @@ export class AuthService {
     const emailAccount = accounts.find((account) => this.cleanString(account.email || undefined));
     const avatarAccount = accounts.find((account) => this.cleanString(account.avatarUrl || undefined));
     const vkAccount = accounts.find((account) => account.provider === 'vk');
+    const sberAccount = accounts.find((account) => account.provider === 'sber');
     const labeledAccount = accounts.find((account) => {
       if (account.provider === 'vk') return this.cleanString(account.providerUserId || undefined);
+      if (account.provider === 'sber') return this.cleanString(account.providerUserId || undefined);
       return this.cleanString(account.provider || undefined);
     });
 
     return {
       name:
         this.cleanString(namedAccount?.name || undefined) ||
+        (sberAccount ? `Sber ID ${sberAccount.providerUserId}` : undefined) ||
         (vkAccount ? `VK ID ${vkAccount.providerUserId}` : undefined),
       email: this.cleanString(emailAccount?.email || undefined),
       avatarUrl: this.cleanString(avatarAccount?.avatarUrl || undefined),
@@ -524,6 +598,10 @@ export class AuthService {
     if (account.provider === 'vk') {
       const id = this.cleanString(account.providerUserId || undefined);
       return id ? `VK ID ${id}` : 'VK';
+    }
+    if (account.provider === 'sber') {
+      const id = this.cleanString(account.providerUserId || undefined);
+      return id ? `Sber ID ${id}` : 'Sber ID';
     }
     if (account.provider === 'google') return 'Google';
     if (account.provider === 'yandex') return 'Yandex';
@@ -551,6 +629,89 @@ export class AuthService {
     const secret = process.env.PHONE_HASH_SECRET;
     if (!secret) throw new BadRequestException('Missing PHONE_HASH_SECRET');
     return crypto.createHash('sha256').update(`${secret}:${phoneNumber}`).digest('hex');
+  }
+
+  private createSberRqUid() {
+    return crypto.randomBytes(16).toString('hex');
+  }
+
+  private getSberCertificate() {
+    const base64 = process.env.SBER_CERTIFICATE_P12_BASE64;
+    if (base64) return Buffer.from(base64.replace(/\s/g, ''), 'base64');
+
+    const path = process.env.SBER_CERTIFICATE_P12_PATH;
+    if (path) return readFileSync(path);
+
+    throw new BadRequestException('Missing SBER_CERTIFICATE_P12_BASE64');
+  }
+
+  private requestSberJson(
+    urlString: string,
+    options: {
+      method: 'GET' | 'POST';
+      headers: Record<string, string>;
+      body?: string;
+    },
+  ): Promise<SberResponse> {
+    const url = new URL(urlString);
+    const pfx = this.getSberCertificate();
+    const passphrase = process.env.SBER_CERTIFICATE_P12_PASSWORD;
+    if (!passphrase) throw new BadRequestException('Missing SBER_CERTIFICATE_P12_PASSWORD');
+
+    return new Promise((resolve, reject) => {
+      const req = https.request(
+        url,
+        {
+          method: options.method,
+          headers: options.headers,
+          pfx,
+          passphrase,
+          timeout: 15000,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+          res.on('end', () => {
+            const text = Buffer.concat(chunks).toString('utf8');
+            let json: any = {};
+            if (text) {
+              try {
+                json = JSON.parse(text);
+              } catch {
+                json = { message: text };
+              }
+            }
+            resolve({
+              ok: Boolean(res.statusCode && res.statusCode >= 200 && res.statusCode < 300),
+              status: res.statusCode || 0,
+              json,
+            });
+          });
+        },
+      );
+
+      req.on('timeout', () => {
+        req.destroy(new Error('Sber request timeout'));
+      });
+      req.on('error', reject);
+      if (options.body) req.write(options.body);
+      req.end();
+    });
+  }
+
+  private async completeSberAuth(accessToken: string, rquid: string) {
+    try {
+      await this.requestSberJson(process.env.SBER_AUTH_COMPLETED_URL || 'https://oauth.sber.ru/api/v2/auth/completed', {
+        method: 'GET',
+        headers: {
+          accept: 'application/json',
+          authorization: `Bearer ${accessToken}`,
+          rquid,
+        },
+      });
+    } catch {
+      // Completion is advisory for Sber ID analytics; login must not fail after profile fetch succeeded.
+    }
   }
 
   private toBase64Url(value: Buffer) {
@@ -609,6 +770,10 @@ export class AuthService {
     if (!payload) return null;
     const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
     const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
-    return JSON.parse(Buffer.from(padded, 'base64').toString('utf8')) as Record<string, any>;
+    try {
+      return JSON.parse(Buffer.from(padded, 'base64').toString('utf8')) as Record<string, any>;
+    } catch {
+      return null;
+    }
   }
 }

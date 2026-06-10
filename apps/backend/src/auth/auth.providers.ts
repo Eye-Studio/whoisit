@@ -1,4 +1,4 @@
-export type ProviderName = 'google' | 'yandex' | 'vk' | 'apple' | 'facebook';
+export type ProviderName = 'google' | 'yandex' | 'vk' | 'apple' | 'facebook' | 'sber';
 
 export type OAuthProfile = {
   providerUserId: string;
@@ -47,9 +47,23 @@ export const PROVIDERS: Record<ProviderName, ProviderConfig> = {
     tokenUrl: 'https://graph.facebook.com/v20.0/oauth/access_token',
     scope: ['public_profile', 'email'],
   },
+  sber: {
+    name: 'sber',
+    authorizeUrl: process.env.SBER_AUTHORIZE_URL || 'https://id.sber.ru/CSAFront/oidc/authorize.do',
+    tokenUrl: process.env.SBER_TOKEN_URL || 'https://oauth.sber.ru/ru/prod/tokens/v2/oidc',
+    scope: ['openid', 'email', 'mobile', 'name'],
+  },
 };
 
 export function getProviderName(value: string): ProviderName | null {
-  if (value === 'google' || value === 'yandex' || value === 'vk' || value === 'apple' || value === 'facebook') return value;
+  if (
+    value === 'google' ||
+    value === 'yandex' ||
+    value === 'vk' ||
+    value === 'apple' ||
+    value === 'facebook' ||
+    value === 'sber'
+  )
+    return value;
   return null;
 }

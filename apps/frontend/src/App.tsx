@@ -697,6 +697,7 @@ export default function App() {
     { id: 'yandex', label: 'Yandex' },
     { id: 'google', label: 'Google' },
     { id: 'vk', label: 'VK' },
+    { id: 'sber', label: 'Sber ID' },
   ] as const;
   const linkedProviderIds = new Set(authUser?.accounts?.map((account) => account.provider) || []);
   const availableAuthProviders = authUser
@@ -1704,6 +1705,7 @@ function getUserMeta(
   if (account?.provider === 'yandex') return 'Yandex';
   if (account?.provider === 'apple') return 'Apple';
   if (account?.provider === 'facebook') return 'Facebook';
+  if (account?.provider === 'sber') return 'Sber ID';
   if (account?.provider) return account.provider;
 
   return fallback;
@@ -1742,7 +1744,7 @@ function getFriendshipActionLabel(status: FriendshipStatus) {
   }
 }
 
-const ProviderIcon = ({ provider }: { provider: 'apple' | 'facebook' | 'google' | 'vk' | 'yandex' }) => {
+const ProviderIcon = ({ provider }: { provider: 'apple' | 'facebook' | 'google' | 'vk' | 'yandex' | 'sber' }) => {
   if (provider === 'apple') {
     return (
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1782,6 +1784,23 @@ const ProviderIcon = ({ provider }: { provider: 'apple' | 'facebook' | 'google' 
     return (
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="m9.489.004.729-.003h3.564l.73.003.914.01.433.007.418.011.403.014.388.016.374.021.36.025.345.03.333.033c1.74.196 2.933.616 3.833 1.516.9.9 1.32 2.092 1.516 3.833l.034.333.029.346.025.36.02.373.025.588.012.41.013.644.009.915.004.98-.001 3.313-.003.73-.01.914-.007.433-.011.418-.014.403-.016.388-.021.374-.025.36-.03.345-.033.333c-.196 1.74-.616 2.933-1.516 3.833-.9.9-2.092 1.32-3.833 1.516l-.333.034-.346.029-.36.025-.373.02-.588.025-.41.012-.644.013-.915.009-.98.004-3.313-.001-.73-.003-.914-.01-.433-.007-.418-.011-.403-.014-.388-.016-.374-.021-.36-.025-.345-.03-.333-.033c-1.74-.196-2.933-.616-3.833-1.516-.9-.9-1.32-2.092-1.516-3.833l-.034-.333-.029-.346-.025-.36-.02-.373-.025-.588-.012-.41-.013-.644-.009-.915-.004-.98.001-3.313.003-.73.01-.914.007-.433.011-.418.014-.403.016-.388.021-.374.025-.36.03-.345.033-.333c.196-1.74.616-2.933 1.516-3.833.9-.9 2.092-1.32 3.833-1.516l.333-.034.346-.029.36-.025.373-.02.588-.025.41-.012.644-.013.915-.009ZM6.79 7.3H4.05c.13 6.24 3.25 9.99 8.72 9.99h.31v-3.57c2.01.2 3.53 1.67 4.14 3.57h2.84c-.78-2.84-2.83-4.41-4.11-5.01 1.28-.74 3.08-2.54 3.51-4.98h-2.58c-.56 1.98-2.22 3.78-3.8 3.95V7.3H10.5v6.92c-1.6-.4-3.62-2.34-3.71-6.92Z" />
+      </svg>
+    );
+  }
+
+  if (provider === 'sber') {
+    return (
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="20" fill="#21A038" />
+        <path
+          fill="#fff"
+          d="M17.08 25.37 10.9 19.2l-2.7 2.7 8.88 8.88L32.9 14.96l-2.7-2.7L17.08 25.37Z"
+        />
+        <path
+          fill="#fff"
+          opacity=".75"
+          d="M20 4.8c5.28 0 9.92 2.68 12.65 6.76l-3.1 2.16A11.46 11.46 0 0 0 20 8.58 11.42 11.42 0 0 0 8.58 20c0 1.52.3 2.98.85 4.32l-3.36 1.74A15.1 15.1 0 0 1 4.8 20C4.8 11.6 11.6 4.8 20 4.8Z"
+        />
       </svg>
     );
   }

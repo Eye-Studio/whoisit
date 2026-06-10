@@ -550,6 +550,11 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   color: #fff;
 }
 
+.authProvider-sber {
+  background: linear-gradient(135deg, #21a038, #0f8f45);
+  color: #fff;
+}
+
 .providerLogo {
   width: 34px;
   height: 34px;
@@ -588,6 +593,10 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .providerLogo-yandex {
   background: transparent;
+}
+
+.providerLogo-sber {
+  background: #fff;
 }
 
 .phoneAuth {
