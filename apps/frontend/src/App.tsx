@@ -698,6 +698,10 @@ export default function App() {
     { id: 'google', label: 'Google' },
     { id: 'vk', label: 'VK' },
   ] as const;
+  const linkedProviderIds = new Set(authUser?.accounts?.map((account) => account.provider) || []);
+  const availableAuthProviders = authUser
+    ? authProviders.filter((provider) => !linkedProviderIds.has(provider.id))
+    : authProviders;
 
   async function loadCurrentUser() {
     try {
@@ -748,6 +752,33 @@ export default function App() {
     setAuthOpen(false);
     setProfileOverlayOpen(false);
     setViewedProfile(null);
+    window.history.replaceState({}, '', '/');
+  }
+
+  async function deleteAccount() {
+    const confirmed = window.confirm(
+      'Удалить аккаунт Кто Там? Профиль, друзья, заявки, история вызовов и привязанные способы входа будут удалены без восстановления.',
+    );
+    if (!confirmed) return;
+
+    const res = await fetch(`${BACKEND_URL}/api/user`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+
+    if (!res.ok) {
+      setAuthError('Не удалось удалить аккаунт');
+      return;
+    }
+
+    setAuthUser(null);
+    setFriends([]);
+    setFriendRequests([]);
+    setSentFriendRequests([]);
+    setAuthOpen(false);
+    setProfileOverlayOpen(false);
+    setViewedProfile(null);
+    setAuthError(null);
     window.history.replaceState({}, '', '/');
   }
 
@@ -1203,7 +1234,7 @@ export default function App() {
             {!authUser && (
               <div className="authContent">
                 <div className="authButtons">
-                  {authProviders.map((provider) => (
+                  {availableAuthProviders.map((provider) => (
                     <button
                       key={provider.id}
                       className={`authProvider authProvider-${provider.id}`}
@@ -1260,6 +1291,29 @@ export default function App() {
 
                 {phoneHint && <div className="authHint">{phoneHint}</div>}
 
+                <div className="socialSection">
+                  <div className="socialTitle">Привязать вход</div>
+                  {availableAuthProviders.length > 0 ? (
+                    <div className="authButtons compact">
+                      {availableAuthProviders.map((provider) => (
+                        <button
+                          key={provider.id}
+                          className={`authProvider authProvider-${provider.id}`}
+                          onClick={() => startAuth(provider.id)}
+                          aria-label={`Привязать ${provider.label}`}
+                          title={provider.label}
+                        >
+                          <span className={`providerLogo providerLogo-${provider.id}`}>
+                            <ProviderIcon provider={provider.id} />
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="emptyText">Все способы входа уже привязаны</div>
+                  )}
+                </div>
+
                 {(friendRequests.length > 0 || sentFriendRequests.length > 0) && (
                   <div className="socialSection">
                     {friendRequests.length > 0 && (
@@ -1311,6 +1365,9 @@ export default function App() {
 
                 <button className="authLogout" onClick={() => void logout()}>
                   Выйти
+                </button>
+                <button className="authLogout dangerOutline" onClick={() => void deleteAccount()}>
+                  Удалить аккаунт
                 </button>
               </div>
             )}

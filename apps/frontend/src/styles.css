@@ -492,6 +492,16 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   gap: 12px;
 }
 
+.authButtons.compact {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.authButtons.compact .authProvider {
+  min-height: 54px;
+  padding: 10px;
+}
+
 .authContent,
 .profilePanel {
   display: grid;
@@ -956,6 +966,13 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .authLogout.neutral {
   background: #fff;
   color: #10131d;
+}
+
+.authLogout.dangerOutline {
+  margin-top: 4px;
+  color: #ff7a86;
+  background: rgba(255, 95, 109, 0.12);
+  border: 1px solid rgba(255, 95, 109, 0.34);
 }
 
 .authLogout:hover {

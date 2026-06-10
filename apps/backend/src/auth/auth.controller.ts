@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
@@ -251,6 +252,16 @@ export class ApiUserController {
 
   @Post('logout')
   async logout(@Req() req: Request, @Res() res: Response) {
+    await this.sessionService.destroySession(req, res);
+    return res.json({ ok: true });
+  }
+
+  @Delete('user')
+  async deleteCurrentUser(@Req() req: Request, @Res() res: Response) {
+    const userId = await this.sessionService.getUserId(req);
+    if (!userId) throw new UnauthorizedException();
+
+    await this.authService.deleteUserAccount(userId);
     await this.sessionService.destroySession(req, res);
     return res.json({ ok: true });
   }

@@ -38,6 +38,38 @@ export class AuthService {
     };
   }
 
+  async deleteUserAccount(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    if (!user) return;
+
+    await this.prisma.$transaction([
+      this.prisma.iosPushToken.deleteMany({ where: { userId } }),
+      this.prisma.iosVoipPushToken.deleteMany({ where: { userId } }),
+      this.prisma.androidPushToken.deleteMany({ where: { userId } }),
+      this.prisma.oAuthAccount.deleteMany({ where: { userId } }),
+      this.prisma.phoneVerification.deleteMany({ where: { userId } }),
+      this.prisma.friendRequest.deleteMany({
+        where: {
+          OR: [{ senderId: userId }, { receiverId: userId }],
+        },
+      }),
+      this.prisma.friendship.deleteMany({
+        where: {
+          OR: [{ userId }, { friendId: userId }],
+        },
+      }),
+      this.prisma.callLog.deleteMany({
+        where: {
+          OR: [{ userId }, { peerId: userId }],
+        },
+      }),
+      this.prisma.user.delete({ where: { id: userId } }),
+    ]);
+  }
+
   getAuthUrl(provider: ProviderName, state?: string, vkChallenge?: string) {
     const config = PROVIDERS[provider];
     const callbackUrl = this.getCallbackUrl(provider);
