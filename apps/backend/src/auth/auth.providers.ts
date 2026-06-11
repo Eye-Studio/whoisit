@@ -61,8 +61,7 @@ export function getProviderName(value: string): ProviderName | null {
     value === 'yandex' ||
     value === 'vk' ||
     value === 'apple' ||
-    value === 'facebook' ||
-    value === 'sber'
+    value === 'facebook'
   )
     return value;
   return null;
