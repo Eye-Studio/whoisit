@@ -49,7 +49,7 @@ export const PROVIDERS: Record<ProviderName, ProviderConfig> = {
   },
   sber: {
     name: 'sber',
-    authorizeUrl: process.env.SBER_AUTHORIZE_URL || 'https://id.sber.ru/CSAFront/oidc/sberbank_id/authorize.do',
+    authorizeUrl: process.env.SBER_AUTHORIZE_URL || 'https://id.sber.ru/CSAFront/oidc/authorize.do',
     tokenUrl: process.env.SBER_TOKEN_URL || 'https://oauth.sber.ru/ru/prod/tokens/v2/oidc',
     scope: ['openid', 'email', 'mobile', 'name'],
   },

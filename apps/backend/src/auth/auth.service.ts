@@ -105,8 +105,8 @@ export class AuthService {
     if (provider === 'sber') {
       if (!state) params.set('state', crypto.randomUUID());
       params.set('nonce', crypto.randomUUID());
-      if (process.env.SBER_CLIENT_TYPE) params.set('client_type', process.env.SBER_CLIENT_TYPE);
-      if (process.env.SBER_AUTH_APP) params.set('app', process.env.SBER_AUTH_APP);
+      params.set('client_type', process.env.SBER_CLIENT_TYPE || 'PRIVATE');
+      params.set('app', process.env.SBER_AUTH_APP || 'false');
       if (process.env.SBER_IS_CLOUD === 'true') params.set('isCloud', 'true');
     }
 
