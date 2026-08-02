@@ -45,6 +45,23 @@ export class FriendsService {
     };
   }
 
+  async getProfilePreview(shareId: string) {
+    const profile = await this.prisma.user.findUnique({
+      where: { shareId },
+      select: this.publicUserSelect(),
+    });
+    if (!profile) throw new NotFoundException('Profile not found');
+
+    const publicUser = this.toPublicUser(profile);
+    const titleName = this.getDisplayName(publicUser);
+    return {
+      profile: publicUser,
+      title: `${titleName} в Кто Там`,
+      description: 'Открой профиль, отправь заявку в друзья и созвонитесь в Кто Там.',
+      imageUrl: publicUser.avatarUrl || null,
+    };
+  }
+
   async sendFriendRequest(senderId: string, receiverShareId: string) {
     const receiver = await this.prisma.user.findUnique({
       where: { shareId: receiverShareId },

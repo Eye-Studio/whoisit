@@ -86,8 +86,8 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.peerBySocket.delete(socketId);
     this.peerBySocket.delete(peer);
 
-    this.io.to(peer).emit('peer:ended');
-    this.io.to(socketId).emit('peer:ended');
+    this.io.to(peer).emit('peer:ended', { peerId: socketId });
+    this.io.to(socketId).emit('peer:ended', { peerId: peer });
   }
 
   private bindUserSocket(socketId: string, userId: string) {
@@ -173,6 +173,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       this.directCalls.delete(callId);
       if (call.callerSocketId === socketId) {
         await this.callsService.markCallerCancelled(call.id, call.callerUserId, call.calleeUserId);
+        await this.apnsService.notifyCallCancelled(call.calleeUserId, call.id);
       } else {
         await this.callsService.markUnavailable(call.id, call.callerUserId, call.calleeUserId);
       }
@@ -376,6 +377,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
     this.directCalls.delete(call.id);
     await this.callsService.markCallerCancelled(call.id, call.callerUserId, call.calleeUserId);
+    await this.apnsService.notifyCallCancelled(call.calleeUserId, call.id);
     for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
       this.io.to(calleeSocketId).emit('direct:cancelled', { callId: call.id });
     }

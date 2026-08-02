@@ -174,6 +174,32 @@ export class ApnsService {
     await this.notifyVoipCallEvent(receiverId, callId, caller, 'missed_call');
   }
 
+  async notifyCallCancelled(receiverId: string, callId: string) {
+    if (!this.isConfigured()) return;
+
+    const tokens = await this.prisma.iosVoipPushToken.findMany({
+      where: { userId: receiverId },
+      select: { token: true, environment: true },
+    });
+    this.logger.log(`Sending cancelled_call VoIP push callId=${callId} receiver=${receiverId} tokens=${tokens.length}`);
+
+    await Promise.all(
+      tokens.map(({ token, environment }) =>
+        this.send(token, {
+          aps: { 'content-available': 1 },
+          type: 'cancelled_call',
+          callId,
+        }, environment, 'voip').catch(async (error) => {
+          if (this.shouldDeleteToken(error)) {
+            await this.prisma.iosVoipPushToken.deleteMany({ where: { token } });
+            return;
+          }
+          this.logger.warn(`APNs VoIP cancelled_call failed token=${token.slice(0, 8)}…: ${String(error)}`);
+        }),
+      ),
+    );
+  }
+
   private async notifyVoipCallEvent(
     receiverId: string,
     callId: string,
