@@ -223,6 +223,9 @@ jobs:
             APNS_BUNDLE_ID=${{ secrets.APNS_BUNDLE_ID }}
             APNS_PRIVATE_KEY_BASE64=${{ secrets.APNS_PRIVATE_KEY_BASE64 }}
             APNS_ENV=${{ vars.APNS_ENV }}
+            ADMIN_LOGIN=${{ secrets.ADMIN_LOGIN }}
+            ADMIN_PASSWORD=${{ secrets.ADMIN_PASSWORD }}
+            ADMIN_SESSION_SECRET=${{ secrets.ADMIN_SESSION_SECRET }}
 
             TURN_REALM=${{ vars.PROJECT_WHOISIT_DOMAIN }}
             TURN_SERVER_NAME=${{ vars.TURN_SERVER_NAME }}
