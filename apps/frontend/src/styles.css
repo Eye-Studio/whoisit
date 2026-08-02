@@ -989,3 +989,16 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   from { transform: translateY(10px) scale(0.98); opacity: 0; }
   to { transform: translateY(0) scale(1); opacity: 1; }
 }
+.profileSafetyActions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.adminPage { min-height: 100vh; padding: 32px; background: #0b0d10; color: #f5f7fa; font-family: Inter, system-ui, sans-serif; }
+.adminHeader { display:flex; align-items:center; justify-content:space-between; max-width:1400px; margin:0 auto 24px; }
+.adminHeader h1 { margin:0; font-size:28px; } .adminHeader p { margin:6px 0 0; color:#9299a5; }
+.adminPage button { border:0; border-radius:10px; padding:10px 14px; background:#e8edf5; color:#101318; cursor:pointer; }
+.adminPage button.danger { background:#54252b; color:#ffd9dc; margin-left:6px; }
+.adminCard { max-width:1400px; margin:auto; padding:22px; border:1px solid #252a31; border-radius:18px; background:#12151a; }
+.adminCard h2 { margin-top:0; }.adminTableWrap { overflow:auto; }.adminPage table { width:100%; border-collapse:collapse; }
+.adminPage th,.adminPage td { padding:14px 12px; border-bottom:1px solid #272c34; text-align:left; vertical-align:top; }
+.adminPage th { color:#9299a5; font-size:12px; text-transform:uppercase; }.adminPage td small { display:block; margin-top:6px; color:#adb4bf; max-width:420px; white-space:pre-wrap; }
+.adminLoginBackdrop { position:fixed; inset:0; display:grid; place-items:center; background:rgba(0,0,0,.72); backdrop-filter:blur(8px); }
+.adminLogin { width:min(380px,calc(100vw - 32px)); padding:26px; border:1px solid #303640; border-radius:18px; background:#171b21; box-shadow:0 30px 80px #000; }
+.adminLogin label { display:grid; gap:7px; margin:14px 0; color:#aeb5c0; }.adminLogin input { padding:12px; border:1px solid #343b46; border-radius:10px; background:#0d1014; color:white; }

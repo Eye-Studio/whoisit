@@ -60,6 +60,9 @@ services:
       APNS_BUNDLE_ID: ${APNS_BUNDLE_ID}
       APNS_PRIVATE_KEY_BASE64: ${APNS_PRIVATE_KEY_BASE64}
       APNS_ENV: ${APNS_ENV:-production}
+      ADMIN_LOGIN: ${ADMIN_LOGIN}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET}
     depends_on:
       - postgres
       - redis

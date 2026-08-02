@@ -12,10 +12,12 @@ type ApnsPayload = {
     sound?: string;
     badge?: number;
     'content-available'?: 1;
+    'thread-id'?: string;
   };
   url?: string;
   type?: string;
   callId?: string;
+  requestId?: string;
   caller?: {
     id: string;
     shareId: string;
@@ -99,7 +101,7 @@ export class ApnsService {
     return { ok: true };
   }
 
-  async notifyFriendRequest(receiverId: string, senderName: string, senderShareId: string) {
+  async notifyFriendRequest(receiverId: string, requestId: string, senderName: string, senderShareId: string) {
     await this.notifyUser(receiverId, {
       aps: {
         alert: {
@@ -108,9 +110,27 @@ export class ApnsService {
         },
         sound: 'default',
         badge: 1,
+        'thread-id': `friend-request-${requestId}`,
       },
       type: 'friend_request',
+      requestId,
       url: this.profileUrl(senderShareId),
+    });
+  }
+
+  async notifyFriendRequestRejected(receiverId: string, rejectingName: string, shareId: string) {
+    await this.notifyUser(receiverId, {
+      aps: { alert: { title: 'Заявка отклонена', body: `${rejectingName} отклонил твою заявку в друзья` }, sound: 'default' },
+      type: 'friend_request_rejected',
+      url: this.profileUrl(shareId),
+    });
+  }
+
+  async notifyFriendRequestCancelled(receiverId: string, requestId: string) {
+    await this.notifyUser(receiverId, {
+      aps: { 'content-available': 1 },
+      type: 'friend_request_cancelled',
+      requestId,
     });
   }
 
@@ -246,7 +266,7 @@ export class ApnsService {
 
     await Promise.all(
       tokens.map(({ token, environment }) =>
-        this.send(token, payload, environment).catch(async (error) => {
+        this.send(token, payload, environment, payload.aps.alert ? 'alert' : 'background').catch(async (error) => {
           if (this.shouldDeleteToken(error)) {
             await this.prisma.iosPushToken.deleteMany({ where: { token } });
             this.logger.warn(`Removed invalid APNs token ${token.slice(0, 8)}…: ${String(error)}`);
@@ -263,7 +283,7 @@ export class ApnsService {
     return `https://${process.env.PROJECT_WHOISIT_DOMAIN || 'whoisit.site'}/u/${shareId}`;
   }
 
-  private async send(deviceToken: string, payload: ApnsPayload, environment: string, pushType: 'alert' | 'voip' = 'alert') {
+  private async send(deviceToken: string, payload: ApnsPayload, environment: string, pushType: 'alert' | 'background' | 'voip' = 'alert') {
     const bundleId = process.env.APNS_BUNDLE_ID;
     if (!bundleId) return;
 
@@ -282,7 +302,7 @@ export class ApnsService {
         authorization: `bearer ${jwt}`,
         'apns-topic': topic,
         'apns-push-type': pushType,
-        'apns-priority': '10',
+        'apns-priority': pushType === 'background' ? '5' : '10',
         'content-type': 'application/json',
       });
 

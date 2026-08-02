@@ -111,7 +111,7 @@ type PublicUser = {
   profileLabel?: string | null;
 };
 
-type FriendshipStatus = 'self' | 'friends' | 'incoming_pending' | 'outgoing_pending' | 'none';
+type FriendshipStatus = 'self' | 'friends' | 'incoming_pending' | 'outgoing_pending' | 'blocked' | 'none';
 
 type FriendRequest = {
   id: string;
@@ -179,6 +179,10 @@ function getLocalPipSize(el: HTMLDivElement | null) {
 }
 
 export default function App() {
+  return window.location.pathname === '/admin' ? <AdminPage /> : <MainApp />;
+}
+
+function MainApp() {
   const mediaContext = useContext(MediaContext);
 
   const [status, setStatus] = useState<'idle' | 'waiting' | 'in_call'>('idle');
@@ -514,6 +518,7 @@ export default function App() {
   const [friends, setFriends] = useState<PublicUser[]>([]);
   const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
   const [sentFriendRequests, setSentFriendRequests] = useState<SentFriendRequest[]>([]);
+  const [blockedUsers, setBlockedUsers] = useState<PublicUser[]>([]);
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [incomingCall, setIncomingCall] = useState<IncomingDirectCall | null>(null);
   const [outgoingCallId, setOutgoingCallId] = useState<string | null>(null);
@@ -795,9 +800,10 @@ export default function App() {
   }
 
   async function loadSocialData() {
-    const [friendsRes, requestsRes] = await Promise.all([
+    const [friendsRes, requestsRes, blockedRes] = await Promise.all([
       fetch(`${BACKEND_URL}/api/friends`, { credentials: 'include' }),
       fetch(`${BACKEND_URL}/api/friend-requests`, { credentials: 'include' }),
+      fetch(`${BACKEND_URL}/api/blocked-users`, { credentials: 'include' }),
     ]);
 
     if (friendsRes.ok) {
@@ -810,6 +816,7 @@ export default function App() {
       setFriendRequests(json.requests || []);
       setSentFriendRequests(json.sentRequests || []);
     }
+    if (blockedRes.ok) setBlockedUsers((await blockedRes.json()).blockedUsers || []);
   }
 
   async function loadSharedProfile(shareId: string) {
@@ -867,6 +874,42 @@ export default function App() {
     });
     if (!res.ok) return;
     await loadSocialData();
+  }
+
+  async function cancelFriendRequest(id: string) {
+    const res = await fetch(`${BACKEND_URL}/api/friend-requests/${encodeURIComponent(id)}/cancel`, { method: 'POST', credentials: 'include' });
+    if (res.ok) await loadSocialData();
+  }
+
+  async function blockViewedProfile() {
+    if (!viewedProfile || !window.confirm(`Заблокировать ${getUserName(viewedProfile)}?`)) return;
+    const res = await fetch(`${BACKEND_URL}/api/profiles/${encodeURIComponent(viewedProfile.shareId)}/block`, { method: 'POST', credentials: 'include' });
+    if (res.ok) { setViewedProfileStatus('blocked'); await loadSocialData(); }
+  }
+
+  async function unblockUser(user: PublicUser) {
+    const res = await fetch(`${BACKEND_URL}/api/blocked-users/${encodeURIComponent(user.id)}/unblock`, { method: 'POST', credentials: 'include' });
+    if (res.ok) await loadSocialData();
+  }
+
+  async function removeFriend(user: PublicUser) {
+    if (!window.confirm(`Удалить ${getUserName(user)} из друзей?`)) return;
+    const res = await fetch(`${BACKEND_URL}/api/friends/${encodeURIComponent(user.id)}/remove`, { method: 'POST', credentials: 'include' });
+    if (res.ok) {
+      if (viewedProfile?.id === user.id) setViewedProfileStatus('none');
+      await loadSocialData();
+    }
+  }
+
+  async function reportViewedProfile() {
+    if (!viewedProfile) return;
+    const reason = window.prompt('Причина жалобы');
+    if (!reason?.trim()) return;
+    const details = window.prompt('Подробности (необязательно)') || '';
+    const res = await fetch(`${BACKEND_URL}/api/profiles/${encodeURIComponent(viewedProfile.shareId)}/report`, {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason, details }),
+    });
+    if (res.ok) window.alert('Жалоба отправлена');
   }
 
   async function callFriend(friend: PublicUser) {
@@ -1342,6 +1385,7 @@ export default function App() {
                               <div>{getUserName(request.receiver)}</div>
                               <span>Ждем подтверждения</span>
                             </div>
+                            <button className="miniAction muted" onClick={() => void cancelFriendRequest(request.id)} title="Отозвать заявку">×</button>
                           </div>
                         ))}
                       </>
@@ -1359,6 +1403,7 @@ export default function App() {
                         <div>{getUserName(friend)}</div>
                         <span>{getUserMeta(friend, 'Друг')}</span>
                       </div>
+                      <button className="miniAction muted" onClick={() => void removeFriend(friend)} title="Удалить из друзей">×</button>
                     </div>
                   ))}
                 </div>
@@ -1418,6 +1463,7 @@ export default function App() {
                             <div>{getUserName(request.receiver)}</div>
                             <span>Ждем подтверждения</span>
                           </div>
+                          <button className="miniAction muted" onClick={() => void cancelFriendRequest(request.id)} title="Отозвать заявку">×</button>
                         </div>
                       ))}
                     </>
@@ -1436,6 +1482,19 @@ export default function App() {
                       <span>{getUserMeta(friend, 'Друг')}</span>
                     </div>
                     <button className="miniAction" onClick={() => void callFriend(friend)}>☎</button>
+                    <button className="miniAction muted" onClick={() => void removeFriend(friend)} title="Удалить из друзей">×</button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="socialSection">
+                <div className="socialTitle">Заблокированные</div>
+                {blockedUsers.length === 0 && <div className="emptyText">Список пуст</div>}
+                {blockedUsers.map((user) => (
+                  <div className="personRow" key={user.id}>
+                    <UserAvatar user={user} />
+                    <div className="personInfo"><div>{getUserName(user)}</div><span>Заблокирован</span></div>
+                    <button className="miniAction muted" onClick={() => void unblockUser(user)}>Разблокировать</button>
                   </div>
                 ))}
               </div>
@@ -1481,6 +1540,11 @@ export default function App() {
                 >
                   {getFriendshipActionLabel(viewedProfileStatus)}
                 </button>
+                <div className="profileSafetyActions">
+                  {viewedProfileStatus === 'friends' && <button className="authLogout neutral" onClick={() => void removeFriend(viewedProfile)}>Удалить из друзей</button>}
+                  <button className="authLogout neutral" onClick={() => void reportViewedProfile()}>Пожаловаться</button>
+                  <button className="authLogout dangerOutline" onClick={() => void blockViewedProfile()}>Заблокировать</button>
+                </div>
                 {authError && <div className="authError">{authError}</div>}
               </div>
             )}
@@ -1738,9 +1802,69 @@ function getFriendshipActionLabel(status: FriendshipStatus) {
       return 'Принять встречную заявку';
     case 'outgoing_pending':
       return 'Заявка отправлена';
+    case 'blocked':
+      return 'Пользователь заблокирован';
     case 'none':
       return 'Добавить в друзья';
   }
+}
+
+type AdminReport = {
+  id: string; reason: string; details?: string | null; status: 'OPEN' | 'REVIEWED' | 'DISMISSED'; createdAt: string;
+  reporter: PublicUser; reported: PublicUser;
+};
+
+function AdminPage() {
+  const [reports, setReports] = useState<AdminReport[]>([]);
+  const [authorized, setAuthorized] = useState<boolean | null>(null);
+  const [login, setLogin] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+
+  async function loadReports() {
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/admin/reports`, { credentials: 'include' });
+      setAuthorized(res.ok);
+      if (res.ok) setReports((await res.json()).reports || []);
+    } catch {
+      setAuthorized(false);
+    }
+  }
+
+  useEffect(() => { void loadReports(); }, []);
+
+  async function signIn(event: React.FormEvent) {
+    event.preventDefault();
+    const res = await fetch(`${BACKEND_URL}/api/admin/login`, {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login, password }),
+    });
+    if (!res.ok) { setError('Неверный логин или пароль'); return; }
+    setPassword(''); setError(''); await loadReports();
+  }
+
+  async function setStatus(id: string, status: AdminReport['status']) {
+    const res = await fetch(`${BACKEND_URL}/api/admin/reports/${encodeURIComponent(id)}`, {
+      method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }),
+    });
+    if (res.ok) await loadReports();
+  }
+
+  return <main className="adminPage">
+    <header className="adminHeader"><div><h1>Кто Там Admin</h1><p>Жалобы пользователей</p></div><button onClick={() => void loadReports()}>Обновить</button></header>
+    <section className="adminCard">
+      <h2>Жалобы</h2>
+      <div className="adminTableWrap"><table><thead><tr><th>Дата</th><th>От кого</th><th>На кого</th><th>Причина</th><th>Статус</th><th>Действия</th></tr></thead>
+      <tbody>{reports.length === 0 ? <tr><td colSpan={6}>Жалоб нет</td></tr> : reports.map((report) => <tr key={report.id}>
+        <td>{new Date(report.createdAt).toLocaleString('ru-RU')}</td><td>{getUserName(report.reporter)}</td><td>{getUserName(report.reported)}</td>
+        <td><b>{report.reason}</b>{report.details && <small>{report.details}</small>}</td><td>{report.status}</td>
+        <td><button onClick={() => void setStatus(report.id, 'REVIEWED')}>Просмотрено</button><button className="danger" onClick={() => void setStatus(report.id, 'DISMISSED')}>Отклонить</button></td>
+      </tr>)}</tbody></table></div>
+    </section>
+    {authorized === false && <div className="adminLoginBackdrop"><form className="adminLogin" onSubmit={signIn}><h2>Вход администратора</h2>
+      <label>Логин<input value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" /></label>
+      <label>Пароль<input value={password} onChange={(e) => setPassword(e.target.value)} type="password" autoComplete="current-password" /></label>
+      {error && <div className="authError">{error}</div>}<button type="submit">Войти</button></form></div>}
+  </main>;
 }
 
 const ProviderIcon = ({ provider }: { provider: 'apple' | 'facebook' | 'google' | 'vk' | 'yandex' }) => {
