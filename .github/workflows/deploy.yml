@@ -256,14 +256,16 @@ jobs:
             # Login to GHCR for private images
             echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ vars.GHCR_OWNER }}" --password-stdin
 
-            # Pull & up
+            # Pull images, bring up the data stores, migrate with a one-off
+            # backend container, then start the application. Starting the new
+            # backend before its schema exists can put it into a restart loop
+            # and kill `docker compose exec` mid-migration.
             docker compose -f docker-compose.prod.yml --env-file .env pull
+            docker compose -f docker-compose.prod.yml --env-file .env up -d postgres redis
+            docker compose -f docker-compose.prod.yml --env-file .env stop backend || true
+            docker compose -f docker-compose.prod.yml --env-file .env run --rm --no-deps backend pnpm migrate:deploy
             docker compose -f docker-compose.prod.yml --env-file .env up -d
             docker compose -f docker-compose.prod.yml --env-file .env up -d --force-recreate --no-deps nginx
-
-            # Migrations + seed
-            docker compose -f docker-compose.prod.yml --env-file .env exec -T backend pnpm migrate:deploy
-            # docker compose -f docker-compose.prod.yml --env-file .env exec -T backend pnpm seed || true
 
             set -a
             . ./.env
