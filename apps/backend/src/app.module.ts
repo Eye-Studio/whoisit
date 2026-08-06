@@ -7,8 +7,9 @@ import { FriendsModule } from './friends/friends.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CallsModule } from './calls/calls.module';
 import { AdminModule } from './admin/admin.module';
+import { SupportModule } from './support/support.module';
 
 @Module({
-  imports: [PrismaModule, SignalingModule, AuthModule, RedisModule, FriendsModule, NotificationsModule, CallsModule, AdminModule],
+  imports: [PrismaModule, SignalingModule, AuthModule, RedisModule, FriendsModule, NotificationsModule, CallsModule, AdminModule, SupportModule],
 })
 export class AppModule {}

@@ -13,6 +13,7 @@ import VideocamRoundedIcon from '@mui/icons-material/VideocamRounded';
 import VideocamOffRoundedIcon from '@mui/icons-material/VideocamOffRounded';
 import VolumeUpRoundedIcon from '@mui/icons-material/VolumeUpRounded';
 import VolumeOffRoundedIcon from '@mui/icons-material/VolumeOffRounded';
+import { LegalPage, LegalPageKind } from './LegalPages';
 
 import LogoSvg from './logo.svg?react';
 import { MediaContext } from './context/Media.provider';
@@ -179,7 +180,12 @@ function getLocalPipSize(el: HTMLDivElement | null) {
 }
 
 export default function App() {
-  return window.location.pathname === '/admin' ? <AdminPage /> : <MainApp />;
+  const path = window.location.pathname;
+  if (path === '/admin') return <AdminPage />;
+  const legalPages: Record<string, LegalPageKind> = {
+    '/privacy': 'privacy', '/terms': 'terms', '/support': 'support', '/account-deletion': 'account-deletion',
+  };
+  return legalPages[path] ? <LegalPage kind={legalPages[path]} /> : <MainApp />;
 }
 
 function MainApp() {
@@ -1226,6 +1232,10 @@ function MainApp() {
         <video ref={mediaContext?.myVideoRef} autoPlay playsInline muted draggable={false} />
       </div>
 
+      <nav className="appLegalLinks" onClick={(event) => event.stopPropagation()}>
+        <a href="/privacy">Конфиденциальность</a><a href="/terms">Условия</a><a href="/support">Поддержка</a>
+      </nav>
+
       <div className={`topBar`}>
         {/* <div className="badges">
           <span className="badge">socket: {socketId || '...'}</span>
@@ -1813,9 +1823,14 @@ type AdminReport = {
   id: string; reason: string; details?: string | null; status: 'OPEN' | 'REVIEWED' | 'DISMISSED'; createdAt: string;
   reporter: PublicUser; reported: PublicUser;
 };
+type AdminSupportRequest = {
+  id: string; email: string; subject: string; message: string; status: 'OPEN' | 'RESOLVED'; createdAt: string;
+  user?: PublicUser | null;
+};
 
 function AdminPage() {
   const [reports, setReports] = useState<AdminReport[]>([]);
+  const [supportRequests, setSupportRequests] = useState<AdminSupportRequest[]>([]);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
@@ -1823,9 +1838,13 @@ function AdminPage() {
 
   async function loadReports() {
     try {
-      const res = await fetch(`${BACKEND_URL}/api/admin/reports`, { credentials: 'include' });
-      setAuthorized(res.ok);
-      if (res.ok) setReports((await res.json()).reports || []);
+      const [reportsRes, supportRes] = await Promise.all([
+        fetch(`${BACKEND_URL}/api/admin/reports`, { credentials: 'include' }),
+        fetch(`${BACKEND_URL}/api/admin/support-requests`, { credentials: 'include' }),
+      ]);
+      setAuthorized(reportsRes.ok && supportRes.ok);
+      if (reportsRes.ok) setReports((await reportsRes.json()).reports || []);
+      if (supportRes.ok) setSupportRequests((await supportRes.json()).supportRequests || []);
     } catch {
       setAuthorized(false);
     }
@@ -1849,6 +1868,13 @@ function AdminPage() {
     if (res.ok) await loadReports();
   }
 
+  async function setSupportStatus(id: string, status: AdminSupportRequest['status']) {
+    const res = await fetch(`${BACKEND_URL}/api/admin/support-requests/${encodeURIComponent(id)}`, {
+      method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }),
+    });
+    if (res.ok) await loadReports();
+  }
+
   return <main className="adminPage">
     <header className="adminHeader"><div><h1>Кто Там Admin</h1><p>Жалобы пользователей</p></div><button onClick={() => void loadReports()}>Обновить</button></header>
     <section className="adminCard">
@@ -1858,6 +1884,15 @@ function AdminPage() {
         <td>{new Date(report.createdAt).toLocaleString('ru-RU')}</td><td>{getUserName(report.reporter)}</td><td>{getUserName(report.reported)}</td>
         <td><b>{report.reason}</b>{report.details && <small>{report.details}</small>}</td><td>{report.status}</td>
         <td><button onClick={() => void setStatus(report.id, 'REVIEWED')}>Просмотрено</button><button className="danger" onClick={() => void setStatus(report.id, 'DISMISSED')}>Отклонить</button></td>
+      </tr>)}</tbody></table></div>
+    </section>
+    <section className="adminCard">
+      <h2>Поддержка</h2>
+      <div className="adminTableWrap"><table><thead><tr><th>Дата</th><th>Email</th><th>Пользователь</th><th>Обращение</th><th>Статус</th><th>Действия</th></tr></thead>
+      <tbody>{supportRequests.length === 0 ? <tr><td colSpan={6}>Обращений нет</td></tr> : supportRequests.map((request) => <tr key={request.id}>
+        <td>{new Date(request.createdAt).toLocaleString('ru-RU')}</td><td>{request.email}</td><td>{request.user ? getUserName(request.user) : '—'}</td>
+        <td><b>{request.subject}</b><small>{request.message}</small></td><td>{request.status}</td>
+        <td><button onClick={() => void setSupportStatus(request.id, request.status === 'OPEN' ? 'RESOLVED' : 'OPEN')}>{request.status === 'OPEN' ? 'Закрыть' : 'Вернуть'}</button></td>
       </tr>)}</tbody></table></div>
     </section>
     {authorized === false && <div className="adminLoginBackdrop"><form className="adminLogin" onSubmit={signIn}><h2>Вход администратора</h2>

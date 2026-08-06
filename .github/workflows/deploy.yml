@@ -193,6 +193,8 @@ jobs:
             FRONTEND_URL=https://${{ vars.PROJECT_WHOISIT_DOMAIN }}
             AUTH_CALLBACK_BASE=https://${{ vars.PROJECT_WHOISIT_DOMAIN }}
             AUTH_STATE_SECRET=${{ secrets.AUTH_STATE_SECRET }}
+            OAUTH_TOKEN_ENCRYPTION_KEY=${{ secrets.OAUTH_TOKEN_ENCRYPTION_KEY }}
+            ENFORCE_CURRENT_TERMS=${{ vars.ENFORCE_CURRENT_TERMS }}
 
             POSTGRES_DB=${{ vars.POSTGRES_DB }}
             POSTGRES_USER=${{ vars.POSTGRES_USER }}
@@ -223,9 +225,14 @@ jobs:
             APNS_BUNDLE_ID=${{ secrets.APNS_BUNDLE_ID }}
             APNS_PRIVATE_KEY_BASE64=${{ secrets.APNS_PRIVATE_KEY_BASE64 }}
             APNS_ENV=${{ vars.APNS_ENV }}
+            FIREBASE_SERVICE_ACCOUNT_JSON=${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
             ADMIN_LOGIN=${{ secrets.ADMIN_LOGIN }}
             ADMIN_PASSWORD=${{ secrets.ADMIN_PASSWORD }}
             ADMIN_SESSION_SECRET=${{ secrets.ADMIN_SESSION_SECRET }}
+            REVIEW_ACCOUNT_A_LOGIN=${{ secrets.REVIEW_ACCOUNT_A_LOGIN }}
+            REVIEW_ACCOUNT_A_PASSWORD=${{ secrets.REVIEW_ACCOUNT_A_PASSWORD }}
+            REVIEW_ACCOUNT_B_LOGIN=${{ secrets.REVIEW_ACCOUNT_B_LOGIN }}
+            REVIEW_ACCOUNT_B_PASSWORD=${{ secrets.REVIEW_ACCOUNT_B_PASSWORD }}
 
             TURN_REALM=${{ vars.PROJECT_WHOISIT_DOMAIN }}
             TURN_SERVER_NAME=${{ vars.TURN_SERVER_NAME }}

@@ -30,4 +30,16 @@ export class AdminController {
     this.admin.assertSession(req.headers.cookie);
     return this.admin.updateReport(id, status);
   }
+
+  @Get('support-requests')
+  supportRequests(@Req() req: Request) {
+    this.admin.assertSession(req.headers.cookie);
+    return this.admin.listSupportRequests();
+  }
+
+  @Patch('support-requests/:id')
+  updateSupportRequest(@Param('id') id: string, @Body('status') status: 'OPEN' | 'RESOLVED', @Req() req: Request) {
+    this.admin.assertSession(req.headers.cookie);
+    return this.admin.updateSupportRequest(id, status);
+  }
 }

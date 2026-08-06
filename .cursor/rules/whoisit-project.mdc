@@ -1,0 +1,6 @@
+---
+description: Shared Whoisit architecture and cross-platform workflow
+alwaysApply: true
+---
+
+Treat backend/web, iOS, and Android as one Whoisit product in three Git repositories. Before changing this project, read `.agents/skills/whoisit-project/SKILL.md` and the references it routes to. Code is authoritative when documentation is stale. Never copy secrets from `.env` or credentials into tracked files. Check cross-platform parity for shared behavior and preserve unrelated work.

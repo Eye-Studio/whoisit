@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, Logger, UnauthorizedException } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { readFileSync } from 'fs';
 import * as https from 'https';
@@ -7,6 +7,7 @@ import { OAuthProfile, ProviderName, PROVIDERS } from './auth.providers';
 
 type TokenResponse = {
   accessToken: string;
+  refreshToken?: string;
   idToken?: string;
   providerUserId?: string;
   email?: string;
@@ -26,6 +27,9 @@ type SberResponse = {
 
 @Injectable()
 export class AuthService {
+  static readonly CURRENT_TERMS_VERSION = '2026-08-05';
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(private prisma: PrismaService) {}
 
   async getUserById(id: string) {
@@ -50,9 +54,19 @@ export class AuthService {
   async deleteUserAccount(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true },
+      select: { id: true, accounts: { where: { provider: 'apple' }, select: { refreshTokenEncrypted: true } } },
     });
     if (!user) return;
+
+    for (const account of user.accounts) {
+      if (!account.refreshTokenEncrypted) continue;
+      try {
+        await this.revokeAppleToken(this.decryptProviderToken(account.refreshTokenEncrypted));
+      } catch (error) {
+        this.logger.error(`Apple token revocation failed for user ${userId}: ${String(error)}`);
+        throw new BadRequestException('Apple account authorization could not be revoked. Try again.');
+      }
+    }
 
     await this.prisma.$transaction([
       this.prisma.iosPushToken.deleteMany({ where: { userId } }),
@@ -77,6 +91,61 @@ export class AuthService {
       }),
       this.prisma.user.delete({ where: { id: userId } }),
     ]);
+  }
+
+  async acceptTerms(userId: string, version: string) {
+    if (version !== AuthService.CURRENT_TERMS_VERSION) {
+      throw new BadRequestException('Unsupported terms version');
+    }
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { termsAcceptedAt: new Date(), termsVersion: version },
+      select: { termsAcceptedAt: true, termsVersion: true },
+    });
+  }
+
+  async reviewLogin(login: string, password: string) {
+    const credentials = [
+      { slot: 'a', login: process.env.REVIEW_ACCOUNT_A_LOGIN || '', password: process.env.REVIEW_ACCOUNT_A_PASSWORD || '', name: 'Whoisit Review A' },
+      { slot: 'b', login: process.env.REVIEW_ACCOUNT_B_LOGIN || '', password: process.env.REVIEW_ACCOUNT_B_PASSWORD || '', name: 'Whoisit Review B' },
+    ];
+    if (credentials.some((item) => !item.login || !item.password)) throw new UnauthorizedException();
+    const selected = credentials.find((item) => this.secureEqual(login, item.login) && this.secureEqual(password, item.password));
+    if (!selected) throw new UnauthorizedException();
+
+    const users = await this.prisma.$transaction(async (tx) => {
+      const provisioned: Record<string, string> = {};
+      for (const item of credentials) {
+        const account = await tx.oAuthAccount.findUnique({
+          where: { provider_providerUserId: { provider: 'review', providerUserId: item.login } },
+          select: { userId: true },
+        });
+        if (account) {
+          provisioned[item.slot] = account.userId;
+          await tx.user.update({
+            where: { id: account.userId },
+            data: { displayName: item.name, termsAcceptedAt: new Date(), termsVersion: AuthService.CURRENT_TERMS_VERSION },
+          });
+          continue;
+        }
+        const user = await tx.user.create({
+          data: {
+            displayName: item.name,
+            termsAcceptedAt: new Date(),
+            termsVersion: AuthService.CURRENT_TERMS_VERSION,
+            accounts: { create: { provider: 'review', providerUserId: item.login, name: item.name } },
+          },
+          select: { id: true },
+        });
+        provisioned[item.slot] = user.id;
+      }
+      const a = provisioned.a;
+      const b = provisioned.b;
+      await tx.friendship.upsert({ where: { userId_friendId: { userId: a, friendId: b } }, create: { userId: a, friendId: b }, update: {} });
+      await tx.friendship.upsert({ where: { userId_friendId: { userId: b, friendId: a } }, create: { userId: b, friendId: a }, update: {} });
+      return provisioned;
+    });
+    return users[selected.slot];
   }
 
   getAuthUrl(provider: ProviderName, state?: string, vkChallenge?: string) {
@@ -212,6 +281,9 @@ export class AuthService {
             email: profile.email,
             name: profile.name,
             avatarUrl: profile.avatarUrl,
+            refreshTokenEncrypted: provider === 'apple' && token.refreshToken
+              ? this.encryptProviderToken(token.refreshToken)
+              : undefined,
           },
         }),
         ...(Object.keys(userUpdate).length > 0
@@ -268,6 +340,9 @@ export class AuthService {
         email: profile.email,
         name: profile.name,
         avatarUrl: profile.avatarUrl,
+        refreshTokenEncrypted: provider === 'apple' && token.refreshToken
+          ? this.encryptProviderToken(token.refreshToken)
+          : undefined,
         userId: user.id,
       },
     });
@@ -306,6 +381,12 @@ export class AuthService {
     const value = process.env[envKey];
     if (!value) throw new BadRequestException(`Missing ${envKey}`);
     return value;
+  }
+
+  private secureEqual(a: string, b: string) {
+    const aa = Buffer.from(a);
+    const bb = Buffer.from(b);
+    return aa.length === bb.length && crypto.timingSafeEqual(aa, bb);
   }
 
   private getClientSecret(provider: ProviderName) {
@@ -409,7 +490,7 @@ export class AuthService {
     }
 
     if (provider === 'apple') {
-      return { accessToken: json.access_token, idToken: json.id_token };
+      return { accessToken: json.access_token, refreshToken: json.refresh_token, idToken: json.id_token };
     }
 
     return { accessToken: json.access_token, idToken: json.id_token };
@@ -752,6 +833,46 @@ export class AuthService {
       dsaEncoding: 'ieee-p1363',
     });
     return `${data}.${this.toBase64Url(signature)}`;
+  }
+
+  private encryptProviderToken(value: string) {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', this.getProviderTokenEncryptionKey(), iv);
+    const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+    return [iv, cipher.getAuthTag(), encrypted].map((part) => part.toString('base64url')).join('.');
+  }
+
+  private decryptProviderToken(value: string) {
+    const [ivRaw, tagRaw, encryptedRaw] = value.split('.');
+    if (!ivRaw || !tagRaw || !encryptedRaw) throw new Error('Invalid encrypted provider token');
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      this.getProviderTokenEncryptionKey(),
+      Buffer.from(ivRaw, 'base64url'),
+    );
+    decipher.setAuthTag(Buffer.from(tagRaw, 'base64url'));
+    return Buffer.concat([decipher.update(Buffer.from(encryptedRaw, 'base64url')), decipher.final()]).toString('utf8');
+  }
+
+  private getProviderTokenEncryptionKey() {
+    const secret = process.env.OAUTH_TOKEN_ENCRYPTION_KEY;
+    if (!secret || secret.length < 32) throw new Error('OAUTH_TOKEN_ENCRYPTION_KEY must be at least 32 characters');
+    return crypto.createHash('sha256').update(secret).digest();
+  }
+
+  private async revokeAppleToken(token: string) {
+    const body = new URLSearchParams({
+      client_id: this.getClientId('apple'),
+      client_secret: this.buildAppleClientSecret(),
+      token,
+      token_type_hint: 'refresh_token',
+    });
+    const response = await fetch('https://appleid.apple.com/auth/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+    if (!response.ok) throw new Error(`Apple revoke status ${response.status}`);
   }
 
   private getApplePrivateKey() {

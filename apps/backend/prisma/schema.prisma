@@ -33,8 +33,26 @@ model User {
   blocksReceived     UserBlock[]         @relation("Blocked")
   reportsCreated     UserReport[]        @relation("Reporter")
   reportsReceived    UserReport[]        @relation("Reported")
+  supportRequests    SupportRequest[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
+  termsAcceptedAt    DateTime?
+  termsVersion       String?
+}
+
+model SupportRequest {
+  id        String        @id @default(uuid())
+  userId    String?
+  email     String
+  subject   String
+  message   String
+  status    SupportStatus @default(OPEN)
+  user      User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([status, createdAt])
+  @@index([userId])
 }
 
 model UserBlock {
@@ -107,6 +125,7 @@ model OAuthAccount {
   email          String?
   name           String?
   avatarUrl      String?
+  refreshTokenEncrypted String?
   userId         String
   user           User     @relation(fields: [userId], references: [id])
   createdAt      DateTime @default(now())
@@ -221,4 +240,9 @@ enum ReportStatus {
   OPEN
   REVIEWED
   DISMISSED
+}
+
+enum SupportStatus {
+  OPEN
+  RESOLVED
 }

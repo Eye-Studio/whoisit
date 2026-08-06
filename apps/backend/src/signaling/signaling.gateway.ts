@@ -119,6 +119,18 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     return Boolean(friendship);
   }
 
+  private async haveAcceptedCurrentTerms(userIds: string[]) {
+    if (process.env.ENFORCE_CURRENT_TERMS !== 'true') return true;
+    const count = await this.prisma.user.count({
+      where: {
+        id: { in: userIds },
+        termsVersion: '2026-08-05',
+        termsAcceptedAt: { not: null },
+      },
+    });
+    return count === new Set(userIds).size;
+  }
+
   private isSocketInCall(socketId: string) {
     return this.peerBySocket.has(socketId);
   }
@@ -174,6 +186,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       if (call.callerSocketId === socketId) {
         await this.callsService.markCallerCancelled(call.id, call.callerUserId, call.calleeUserId);
         await this.apnsService.notifyCallCancelled(call.calleeUserId, call.id);
+        await this.fcmService.notifyCallCancelled(call.calleeUserId, call.id);
       } else {
         await this.callsService.markUnavailable(call.id, call.callerUserId, call.calleeUserId);
       }
@@ -258,6 +271,10 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
     if (!(await this.areFriends(callerUserId, friendId))) {
       socket.emit('direct:unavailable', { reason: 'not_friends' });
+      return;
+    }
+    if (!(await this.haveAcceptedCurrentTerms([callerUserId, friendId]))) {
+      socket.emit('direct:unavailable', { reason: 'terms_required' });
       return;
     }
 
@@ -378,6 +395,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.directCalls.delete(call.id);
     await this.callsService.markCallerCancelled(call.id, call.callerUserId, call.calleeUserId);
     await this.apnsService.notifyCallCancelled(call.calleeUserId, call.id);
+    await this.fcmService.notifyCallCancelled(call.calleeUserId, call.id);
     for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
       this.io.to(calleeSocketId).emit('direct:cancelled', { callId: call.id });
     }

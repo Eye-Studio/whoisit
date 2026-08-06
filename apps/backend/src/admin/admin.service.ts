@@ -48,6 +48,21 @@ export class AdminService {
     return this.prisma.userReport.update({ where: { id }, data: { status } });
   }
 
+  async listSupportRequests() {
+    return {
+      supportRequests: await this.prisma.supportRequest.findMany({
+        include: { user: { select: { id: true, shareId: true, displayName: true, email: true, phoneLast4: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+      }),
+    };
+  }
+
+  async updateSupportRequest(id: string, status: 'OPEN' | 'RESOLVED') {
+    if (!['OPEN', 'RESOLVED'].includes(status)) throw new UnauthorizedException();
+    return this.prisma.supportRequest.update({ where: { id }, data: { status } });
+  }
+
   private sign(payload: string) {
     const secret = process.env.ADMIN_SESSION_SECRET || '';
     if (!secret) throw new UnauthorizedException('Admin session is not configured');

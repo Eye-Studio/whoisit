@@ -6,6 +6,28 @@ body {
   color: #fff;
 }
 
+.appLegalLinks { position: fixed; left: 14px; bottom: 10px; z-index: 20; display: flex; gap: 12px; font-size: 11px; opacity: .55; }
+.appLegalLinks a { color: #fff; text-decoration: none; }
+.appLegalLinks a:hover { text-decoration: underline; opacity: 1; }
+.legalPage { min-height: 100vh; padding: 24px; color: #202124; background: #f2f4f3; overflow: auto; }
+.legalNav { max-width: 880px; margin: 0 auto 18px; display: flex; justify-content: space-between; gap: 20px; align-items: center; }
+.legalNav > a { color: #151715; font-size: 22px; font-weight: 800; text-decoration: none; }
+.legalNav div { display: flex; flex-wrap: wrap; gap: 14px; }
+.legalNav div a, .legalCard a { color: #166534; }
+.legalCard { max-width: 800px; margin: 0 auto; padding: 34px; border-radius: 22px; background: #fff; box-shadow: 0 14px 45px rgba(0,0,0,.08); line-height: 1.6; }
+.legalCard h1 { margin: 0; font-size: clamp(28px, 5vw, 44px); line-height: 1.1; }
+.legalCard h2 { margin: 30px 0 8px; font-size: 21px; }
+.legalCard li { margin: 8px 0; }
+.legalUpdated { color: #69706b; }
+.supportForm { display: grid; gap: 16px; margin-top: 24px; }
+.supportForm label { display: grid; gap: 6px; font-weight: 700; }
+.supportForm input, .supportForm textarea { box-sizing: border-box; width: 100%; padding: 12px 14px; border: 1px solid #cfd5d1; border-radius: 12px; font: inherit; resize: vertical; }
+.supportForm button { padding: 13px 18px; border: 0; border-radius: 12px; color: white; background: #166534; font: inherit; font-weight: 800; cursor: pointer; }
+.supportForm button:disabled { opacity: .6; }
+.supportHoneypot { position: absolute !important; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.supportSuccess { margin-top: 20px; padding: 16px; border-radius: 12px; background: #dcfce7; color: #14532d; }
+@media (max-width: 640px) { .legalPage { padding: 14px; } .legalNav { align-items: flex-start; flex-direction: column; } .legalCard { padding: 22px 18px; border-radius: 16px; } }
+
 html, body {
   height: 100vh;
   margin: 0;

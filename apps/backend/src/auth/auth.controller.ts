@@ -266,6 +266,13 @@ export class ApiUserController {
     return res.json({ ok: true });
   }
 
+  @Post('user/accept-terms')
+  async acceptTerms(@Body('version') version: string, @Req() req: Request) {
+    const userId = await this.sessionService.getUserId(req);
+    if (!userId) throw new UnauthorizedException();
+    return this.authService.acceptTerms(userId, version || '');
+  }
+
   @Post('mobile-session')
   async createMobileSession(@Body('code') code: string) {
     if (!code) throw new BadRequestException('Missing code');
@@ -275,6 +282,13 @@ export class ApiUserController {
       sid,
       cookieName: this.sessionService.getCookieName(),
     };
+  }
+
+  @Post('review-session')
+  async createReviewSession(@Body('login') login: string, @Body('password') password: string) {
+    const userId = await this.authService.reviewLogin(login || '', password || '');
+    const sid = await this.sessionService.createSessionId(userId);
+    return { sid, cookieName: this.sessionService.getCookieName() };
   }
 
   @Post('oauth-link/:provider')

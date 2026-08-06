@@ -97,6 +97,13 @@ export class FcmService {
     });
   }
 
+  async notifyCallCancelled(receiverId: string, callId: string) {
+    await this.notifyUser(receiverId, {
+      data: { type: 'incoming_call_cancelled', callId },
+      android: { priority: 'high' },
+    });
+  }
+
   async notifyMissedCall(receiverId: string, callId: string, caller: PublicUser) {
     await this.notifyUser(receiverId, {
       notification: {
