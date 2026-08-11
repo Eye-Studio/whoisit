@@ -29,6 +29,8 @@ services:
 
   backend:
     image: ghcr.io/${GHCR_OWNER}/${GHCR_REPO}-backend:${IMAGE_TAG}
+    volumes:
+      - /var/www/pub:/app/pub
     environment:
       PORT: 3000
       DATABASE_URL: ${DATABASE_URL}

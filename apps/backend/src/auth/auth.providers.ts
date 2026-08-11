@@ -4,6 +4,8 @@ export type OAuthProfile = {
   providerUserId: string;
   email?: string;
   name?: string;
+  firstName?: string;
+  lastName?: string;
   avatarUrl?: string;
   phoneNumber?: string;
   phoneNumberVerified?: boolean;

@@ -5,12 +5,16 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   Req,
   Res,
   UnauthorizedException,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'crypto';
 import { Request, Response } from 'express';
 import { AuthService } from './auth.service';
@@ -247,6 +251,27 @@ export class ApiUserController {
     if (!userId) throw new UnauthorizedException();
     const user = await this.authService.getUserById(userId);
     if (!user) throw new UnauthorizedException();
+    return { user };
+  }
+
+  @Patch('user/profile')
+  async updateProfile(
+    @Body('firstName') firstName: string,
+    @Body('lastName') lastName: string,
+    @Req() req: Request,
+  ) {
+    const userId = await this.sessionService.getUserId(req);
+    if (!userId) throw new UnauthorizedException();
+    const user = await this.authService.updateProfile(userId, firstName || '', lastName || '');
+    return { user };
+  }
+
+  @Post('user/avatar')
+  @UseInterceptors(FileInterceptor('avatar', { limits: { fileSize: 5 * 1024 * 1024, files: 1 } }))
+  async updateAvatar(@UploadedFile() file: any, @Req() req: Request) {
+    const userId = await this.sessionService.getUserId(req);
+    if (!userId) throw new UnauthorizedException();
+    const user = await this.authService.updateAvatar(userId, file);
     return { user };
   }
 

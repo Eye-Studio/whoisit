@@ -1,7 +1,9 @@
 import { Injectable, BadRequestException, Logger, UnauthorizedException } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { readFileSync } from 'fs';
+import { mkdir, unlink, writeFile } from 'fs/promises';
 import * as https from 'https';
+import { resolve } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { OAuthProfile, ProviderName, PROVIDERS } from './auth.providers';
 
@@ -51,10 +53,57 @@ export class AuthService {
     };
   }
 
+  async updateProfile(userId: string, firstNameValue: string, lastNameValue: string) {
+    const firstName = this.cleanRequiredProfileName(firstNameValue, 'Имя');
+    const lastName = this.cleanRequiredProfileName(lastNameValue, 'Фамилия');
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { firstName, lastName, displayName: `${firstName} ${lastName}` },
+    });
+    return this.getUserById(userId);
+  }
+
+  async updateAvatar(userId: string, file?: { buffer?: Buffer; mimetype?: string; size?: number }) {
+    if (!file?.buffer || !file.mimetype) throw new BadRequestException('Avatar image is missing');
+    const extension = ({
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+    } as Record<string, string>)[file.mimetype];
+    if (!extension) throw new BadRequestException('Unsupported avatar format');
+    if (!file.size || file.size > 5 * 1024 * 1024) throw new BadRequestException('Avatar is too large');
+    if (!this.matchesImageSignature(file.buffer, file.mimetype)) {
+      throw new BadRequestException('Invalid avatar image');
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { avatarUrl: true } });
+    if (!user) throw new UnauthorizedException();
+
+    const avatarDirectory = resolve(process.env.PUBLIC_UPLOAD_DIR || resolve(process.cwd(), '../../pub'), 'avatars');
+    await mkdir(avatarDirectory, { recursive: true });
+    const filename = `${userId}-${crypto.randomUUID()}.${extension}`;
+    await writeFile(resolve(avatarDirectory, filename), file.buffer, { flag: 'wx' });
+    const publicBase = (process.env.AUTH_CALLBACK_BASE || 'https://whoisit.site').replace(/\/$/, '');
+    const avatarUrl = `${publicBase}/pub/avatars/${filename}`;
+
+    try {
+      await this.prisma.user.update({ where: { id: userId }, data: { avatarUrl } });
+    } catch (error) {
+      await unlink(resolve(avatarDirectory, filename)).catch(() => undefined);
+      throw error;
+    }
+    await this.removeManagedAvatar(user.avatarUrl, avatarDirectory);
+    return this.getUserById(userId);
+  }
+
   async deleteUserAccount(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, accounts: { where: { provider: 'apple' }, select: { refreshTokenEncrypted: true } } },
+      select: {
+        id: true,
+        avatarUrl: true,
+        accounts: { where: { provider: 'apple' }, select: { refreshTokenEncrypted: true } },
+      },
     });
     if (!user) return;
 
@@ -91,6 +140,9 @@ export class AuthService {
       }),
       this.prisma.user.delete({ where: { id: userId } }),
     ]);
+
+    const avatarDirectory = resolve(process.env.PUBLIC_UPLOAD_DIR || resolve(process.cwd(), '../../pub'), 'avatars');
+    await this.removeManagedAvatar(user.avatarUrl, avatarDirectory);
   }
 
   async acceptTerms(userId: string, version: string) {
@@ -235,8 +287,13 @@ export class AuthService {
     const profile = await this.fetchProfile(provider, token);
     if (provider === 'apple') {
       const appleName = this.getAppleName(providerUserPayload);
-      if (appleName && !profile.name) profile.name = appleName;
+      if (appleName) {
+        profile.firstName ||= appleName.firstName;
+        profile.lastName ||= appleName.lastName;
+        profile.name ||= appleName.name;
+      }
     }
+    const profileNames = this.getProfileNameParts(profile);
     const verifiedPhone = this.getVerifiedPhone(profile);
     const verifiedPhoneHash = verifiedPhone ? this.hashPhoneNumber(verifiedPhone) : undefined;
     const phoneUser = verifiedPhoneHash
@@ -267,6 +324,8 @@ export class AuthService {
       const userUpdate: Record<string, unknown> = {};
       if (!existingAccount.user.email && profile.email) userUpdate.email = profile.email;
       if (!existingAccount.user.displayName && profile.name) userUpdate.displayName = profile.name;
+      if (!existingAccount.user.firstName && profileNames.firstName) userUpdate.firstName = profileNames.firstName;
+      if (!existingAccount.user.lastName && profileNames.lastName) userUpdate.lastName = profileNames.lastName;
       if (!existingAccount.user.avatarUrl && profile.avatarUrl) userUpdate.avatarUrl = profile.avatarUrl;
       if (verifiedPhoneHash) {
         userUpdate.phoneNumberHash = verifiedPhoneHash;
@@ -309,14 +368,19 @@ export class AuthService {
       throw new BadRequestException('Phone number is already linked to another user');
     }
 
+    const linkedUser = linkedUserId
+      ? await this.prisma.user.findUnique({ where: { id: linkedUserId } })
+      : null;
     const user =
-      (linkedUserId &&
+      (linkedUser &&
         (await this.prisma.user.update({
-          where: { id: linkedUserId },
+          where: { id: linkedUser.id },
           data: {
-            email: profile.email || undefined,
-            displayName: profile.name || undefined,
-            avatarUrl: profile.avatarUrl || undefined,
+            email: linkedUser.email ? undefined : profile.email,
+            displayName: linkedUser.displayName ? undefined : profile.name,
+            firstName: linkedUser.firstName ? undefined : profileNames.firstName,
+            lastName: linkedUser.lastName ? undefined : profileNames.lastName,
+            avatarUrl: linkedUser.avatarUrl ? undefined : profile.avatarUrl,
             phoneNumberHash: verifiedPhoneHash,
             phoneLast4: verifiedPhone?.slice(-4),
             phoneVerifiedAt: verifiedPhone ? new Date() : undefined,
@@ -326,6 +390,8 @@ export class AuthService {
         data: {
           email: profile.email,
           displayName: profile.name,
+          firstName: profileNames.firstName,
+          lastName: profileNames.lastName,
           avatarUrl: profile.avatarUrl,
           phoneNumberHash: verifiedPhoneHash,
           phoneLast4: verifiedPhone?.slice(-4),
@@ -507,6 +573,8 @@ export class AuthService {
         providerUserId: String(json.sub),
         email: json.email,
         name: json.name,
+        firstName: json.given_name,
+        lastName: json.family_name,
         avatarUrl: json.picture,
         phoneNumber: json.phone_number,
         phoneNumberVerified: json.phone_number_verified === true,
@@ -523,6 +591,8 @@ export class AuthService {
         providerUserId: String(json.id),
         email: json.default_email,
         name: json.real_name || json.display_name,
+        firstName: json.first_name,
+        lastName: json.last_name,
         avatarUrl: json.default_avatar_id
           ? `https://avatars.yandex.net/get-yapic/${json.default_avatar_id}/islands-200`
           : undefined,
@@ -545,7 +615,7 @@ export class AuthService {
 
     if (provider === 'facebook') {
       const fields = new URLSearchParams({
-        fields: 'id,name,email,picture.type(large)',
+        fields: 'id,name,first_name,last_name,email,picture.type(large)',
         access_token: token.accessToken,
       });
       const res = await fetch(`https://graph.facebook.com/v20.0/me?${fields.toString()}`);
@@ -556,6 +626,8 @@ export class AuthService {
         providerUserId: String(json.id),
         email: this.cleanString(json.email),
         name: this.cleanString(json.name),
+        firstName: this.cleanString(json.first_name),
+        lastName: this.cleanString(json.last_name),
         avatarUrl: this.cleanString(json.picture?.data?.url),
       };
     }
@@ -586,6 +658,8 @@ export class AuthService {
         providerUserId: String(providerUserId),
         email: this.cleanString(res.json.email),
         name,
+        firstName: this.cleanString(res.json.given_name),
+        lastName: this.cleanString(res.json.family_name),
         avatarUrl: undefined,
         phoneNumber: this.cleanString(res.json.phone_number),
         phoneNumberVerified: Boolean(res.json.phone_number),
@@ -616,6 +690,8 @@ export class AuthService {
       providerUserId: String(providerUserId),
       email: vkUser.email || token.email,
       name,
+      firstName: this.cleanString(vkUser.first_name),
+      lastName: this.cleanString(vkUser.last_name),
       avatarUrl: vkUser.avatar || vkUser.photo_200 || vkUser.photo_max_orig || vkUser.picture,
       phoneNumber: vkUser.phone,
       phoneNumberVerified: Boolean(vkUser.phone),
@@ -639,14 +715,47 @@ export class AuthService {
     if (!rawUser) return undefined;
     try {
       const parsed = JSON.parse(rawUser);
-      return (
-        this.compactName(parsed?.name?.firstName, parsed?.name?.lastName) ||
-        this.cleanString(parsed?.name?.firstName) ||
-        this.cleanString(parsed?.name?.lastName)
-      );
+      const firstName = this.cleanString(parsed?.name?.firstName);
+      const lastName = this.cleanString(parsed?.name?.lastName);
+      const name = this.compactName(firstName, lastName) || firstName || lastName;
+      return name ? { firstName, lastName, name } : undefined;
     } catch {
       return undefined;
     }
+  }
+
+  private getProfileNameParts(profile: OAuthProfile) {
+    const firstName = this.cleanString(profile.firstName);
+    const lastName = this.cleanString(profile.lastName);
+    if (firstName || lastName) return { firstName, lastName };
+    const parts = this.cleanString(profile.name)?.split(/\s+/) || [];
+    return {
+      firstName: parts.shift(),
+      lastName: parts.length ? parts.join(' ') : undefined,
+    };
+  }
+
+  private cleanRequiredProfileName(value: string, field: string) {
+    const cleaned = this.cleanString(value)?.replace(/\s+/g, ' ');
+    if (!cleaned) throw new BadRequestException(`${field} is required`);
+    if (cleaned.length > 80) throw new BadRequestException(`${field} is too long`);
+    return cleaned;
+  }
+
+  private matchesImageSignature(buffer: Buffer, mimeType: string) {
+    if (mimeType === 'image/jpeg') return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    if (mimeType === 'image/png') return buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    if (mimeType === 'image/webp') return buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
+    return false;
+  }
+
+  private async removeManagedAvatar(avatarUrl: string | null, avatarDirectory: string) {
+    if (!avatarUrl) return;
+    const match = avatarUrl.match(/\/pub\/avatars\/([^/?#]+)$/);
+    if (!match || !/^[a-zA-Z0-9._-]+$/.test(match[1])) return;
+    try {
+      await unlink(resolve(avatarDirectory, match[1]));
+    } catch {}
   }
 
   private getAccountIdentity(
