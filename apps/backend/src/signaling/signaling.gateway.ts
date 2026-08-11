@@ -34,6 +34,10 @@ type DirectCall = {
     origin: process.env.CORS_ORIGIN || true,
     credentials: true,
   },
+  connectionStateRecovery: {
+    maxDisconnectionDuration: 15_000,
+    skipMiddlewares: false,
+  },
 })
 export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(SignalingGateway.name);
@@ -51,6 +55,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   private userIdBySocket = new Map<string, string>();
   private socketsByUserId = new Map<string, Set<string>>();
   private directCalls = new Map<string, DirectCall>();
+  private disconnectCleanupTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(
     private prisma: PrismaService,
@@ -398,8 +403,12 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     @MessageBody() data: { callId?: string },
     @ConnectedSocket() socket: Socket,
   ) {
+    const callerUserId = this.userIdBySocket.get(socket.id);
     const call = data.callId ? this.directCalls.get(data.callId) : null;
-    if (!call || call.callerSocketId !== socket.id) return;
+    // A short reconnect changes Socket.IO's socket id. The call still belongs
+    // to the authenticated caller and must remain cancellable from the new
+    // connection, otherwise the callee can keep ringing until timeout.
+    if (!callerUserId || !call || call.callerUserId !== callerUserId) return;
 
     this.directCalls.delete(call.id);
     await this.callsService.markCallerCancelled(call.id, call.callerUserId, call.calleeUserId);
@@ -413,22 +422,93 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   // Socket.IO lifecycle
   async handleConnection(socket: Socket) {
     console.log('[ws] connected', socket.id);
+    const pendingCleanup = this.disconnectCleanupTimers.get(socket.id);
+    if (pendingCleanup) {
+      clearTimeout(pendingCleanup);
+      this.disconnectCleanupTimers.delete(socket.id);
+    }
     const userId = await this.sessionService.getUserIdFromCookieHeader(socket.handshake.headers.cookie);
+    let resumedActiveCall = false;
     if (userId) {
-      this.bindUserSocket(socket.id, userId);
+      resumedActiveCall = this.rebindDisconnectedCallSocket(socket.id, userId);
+      if (!resumedActiveCall) this.bindUserSocket(socket.id, userId);
+      this.rebindPendingOutgoingCalls(socket.id, userId);
       await this.emitPendingDirectCalls(socket, userId);
     }
-    await this.setStatus(socket.id, 'IDLE');
+    const recoveredActiveCall = socket.recovered && this.peerBySocket.has(socket.id);
+    if (!recoveredActiveCall && !resumedActiveCall) {
+      await this.setStatus(socket.id, 'IDLE');
+    } else {
+      this.logger.log(`Recovered socket ${socket.id} without ending its active call`);
+      await this.setStatus(socket.id, 'IN_CALL');
+    }
     socket.emit('ready', { socketId: socket.id, authenticated: Boolean(userId) });
   }
 
   async handleDisconnect(socket: Socket) {
     console.log('[ws] disconnected', socket.id);
-    this.removeFromWaiting(socket.id);
-    await this.cancelDirectCallsForSocket(socket.id);
-    await this.endCall(socket.id);
-    this.unbindUserSocket(socket.id);
-    await this.prisma.socketSession.deleteMany({ where: { socketId: socket.id } });
+    if (this.disconnectCleanupTimers.has(socket.id)) return;
+    const timer = setTimeout(() => {
+      this.disconnectCleanupTimers.delete(socket.id);
+      void this.finalizeDisconnectedSocket(socket.id).catch((error) => {
+        this.logger.error(`Failed delayed disconnect cleanup for ${socket.id}`, error);
+      });
+    }, 17_000);
+    this.disconnectCleanupTimers.set(socket.id, timer);
+  }
+
+  private async finalizeDisconnectedSocket(socketId: string) {
+    if (this.io.sockets.sockets.has(socketId)) return;
+    this.removeFromWaiting(socketId);
+    await this.cancelDirectCallsForSocket(socketId);
+    await this.endCall(socketId);
+    this.unbindUserSocket(socketId);
+    await this.prisma.socketSession.deleteMany({ where: { socketId } });
+  }
+
+  private rebindDisconnectedCallSocket(newSocketId: string, userId: string): boolean {
+    const oldSocketId = [...(this.socketsByUserId.get(userId) || [])].find((candidate) =>
+      candidate !== newSocketId
+      && this.peerBySocket.has(candidate)
+      && !this.io.sockets.sockets.has(candidate),
+    );
+    if (!oldSocketId) return false;
+    const peerSocketId = this.peerBySocket.get(oldSocketId);
+    if (!peerSocketId) return false;
+
+    const pendingCleanup = this.disconnectCleanupTimers.get(oldSocketId);
+    if (pendingCleanup) clearTimeout(pendingCleanup);
+    this.disconnectCleanupTimers.delete(oldSocketId);
+
+    this.peerBySocket.delete(oldSocketId);
+    this.peerBySocket.set(newSocketId, peerSocketId);
+    this.peerBySocket.set(peerSocketId, newSocketId);
+
+    const callId = this.activeDirectCallIdBySocket.get(oldSocketId);
+    this.activeDirectCallIdBySocket.delete(oldSocketId);
+    if (callId) {
+      this.activeDirectCallIdBySocket.set(newSocketId, callId);
+      const call = this.directCalls.get(callId);
+      if (call?.callerSocketId === oldSocketId) call.callerSocketId = newSocketId;
+    }
+
+    this.unbindUserSocket(oldSocketId);
+    this.bindUserSocket(newSocketId, userId);
+    this.io.to(peerSocketId).emit('peer:reconnected', {
+      oldPeerId: oldSocketId,
+      peerId: newSocketId,
+    });
+    this.logger.log(`Rebound active call socket ${oldSocketId} -> ${newSocketId}`);
+    return true;
+  }
+
+  private rebindPendingOutgoingCalls(newSocketId: string, userId: string) {
+    for (const call of this.directCalls.values()) {
+      if (call.callerUserId !== userId || call.callerSocketId === newSocketId) continue;
+      if (this.io.sockets.sockets.has(call.callerSocketId)) continue;
+      this.logger.log(`Rebound ringing direct call ${call.id} caller ${call.callerSocketId} -> ${newSocketId}`);
+      call.callerSocketId = newSocketId;
+    }
   }
 
   private async emitPendingDirectCalls(socket: Socket, userId: string) {
