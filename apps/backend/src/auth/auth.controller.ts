@@ -245,6 +245,15 @@ export class ApiUserController {
     private sessionService: SessionService,
   ) {}
 
+  @Get('auth-providers')
+  async getAuthProviders(@Req() req: Request) {
+    const nginxClientIp = req.headers['x-client-ip'];
+    const clientIp = typeof nginxClientIp === 'string' && nginxClientIp
+      ? nginxClientIp
+      : req.socket.remoteAddress;
+    return { providers: await this.authService.getAvailableAuthProviders(clientIp) };
+  }
+
   @Get('user')
   async getCurrentUser(@Req() req: Request) {
     const userId = await this.sessionService.getUserId(req);
@@ -323,7 +332,6 @@ export class ApiUserController {
   ) {
     const provider = getProviderName(providerParam);
     if (!provider) throw new BadRequestException('Unknown provider');
-
     const userId = await this.sessionService.getUserId(req);
     if (!userId) throw new UnauthorizedException();
 

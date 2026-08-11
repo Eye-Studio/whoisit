@@ -457,6 +457,11 @@ function MainApp() {
         setCallMode('roulette');
       }
     });
+    s.on('peer:reconnected', (data: { oldPeerId: string; peerId: string }) => {
+      if (peerIdRef.current !== data.oldPeerId) return;
+      peerIdRef.current = data.peerId;
+      setPeerId(data.peerId);
+    });
     s.on('direct:incoming', (data: IncomingDirectCall) => {
       setIncomingCall(data);
     });
@@ -703,12 +708,14 @@ function MainApp() {
   const localPipMotionSamplesRef = useRef<Array<{ x: number; y: number; t: number }>>([]);
   const localPipFlingThresholdPxPerMs = 0.9;
   const localPipFlingProjectionMs = 180;
-  const authProviders = [
+  const authProviderCatalog = [
     { id: 'apple', label: 'Apple' },
     { id: 'yandex', label: 'Yandex' },
     { id: 'google', label: 'Google' },
     { id: 'vk', label: 'VK' },
   ] as const;
+  const [visibleAuthProviderIds, setVisibleAuthProviderIds] = useState<string[]>(['yandex', 'vk']);
+  const authProviders = authProviderCatalog.filter((provider) => visibleAuthProviderIds.includes(provider.id));
   const linkedProviderIds = new Set(authUser?.accounts?.map((account) => account.provider) || []);
   const availableAuthProviders = authUser
     ? authProviders.filter((provider) => !linkedProviderIds.has(provider.id))
@@ -1059,6 +1066,15 @@ function MainApp() {
 
   useEffect(() => {
     void loadCurrentUser();
+  }, []);
+
+  useEffect(() => {
+    void fetch(`${BACKEND_URL}/api/auth-providers`, { credentials: 'include' })
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('auth providers unavailable')))
+      .then((payload: { providers?: string[] }) => {
+        if (Array.isArray(payload.providers)) setVisibleAuthProviderIds(payload.providers);
+      })
+      .catch(() => setVisibleAuthProviderIds(['yandex', 'vk']));
   }, []);
 
   useEffect(() => {

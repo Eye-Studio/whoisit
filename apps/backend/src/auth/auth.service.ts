@@ -4,6 +4,8 @@ import { readFileSync } from 'fs';
 import { mkdir, unlink, writeFile } from 'fs/promises';
 import * as https from 'https';
 import { resolve } from 'path';
+import { isIP } from 'net';
+import * as geoip from 'geoip-lite';
 import { PrismaService } from '../prisma/prisma.service';
 import { OAuthProfile, ProviderName, PROVIDERS } from './auth.providers';
 
@@ -33,6 +35,28 @@ export class AuthService {
   private readonly logger = new Logger(AuthService.name);
 
   constructor(private prisma: PrismaService) {}
+
+  async getAvailableAuthProviders(clientIp: string | undefined): Promise<ProviderName[]> {
+    const domesticProviders: ProviderName[] = ['yandex', 'vk'];
+    const country = await this.getCountryForIp(clientIp);
+    return country && country !== 'RU'
+      ? ['apple', 'yandex', 'google', 'vk']
+      : domesticProviders;
+  }
+
+  private async getCountryForIp(clientIp: string | undefined): Promise<string | null> {
+    const forcedCountry = this.cleanString(process.env.AUTH_FORCE_COUNTRY)?.toUpperCase();
+    if (forcedCountry && /^[A-Z]{2}$/.test(forcedCountry)) return forcedCountry;
+    const ip = this.normalizeClientIp(clientIp);
+    if (!ip) return null;
+    return geoip.lookup(ip)?.country?.toUpperCase() || null;
+  }
+
+  private normalizeClientIp(value: string | undefined) {
+    if (!value) return null;
+    const candidate = value.split(',')[0].trim().replace(/^::ffff:/, '');
+    return isIP(candidate) ? candidate : null;
+  }
 
   async getUserById(id: string) {
     const user = await this.prisma.user.findUnique({
