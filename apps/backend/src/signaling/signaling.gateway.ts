@@ -46,6 +46,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
   // пары: socketId -> peerSocketId
   private peerBySocket = new Map<string, string>();
+  private activeDirectCallIdBySocket = new Map<string, string>();
 
   private userIdBySocket = new Map<string, string>();
   private socketsByUserId = new Map<string, Set<string>>();
@@ -79,9 +80,15 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     });
   }
 
-  private endCall(socketId: string) {
+  private async endCall(socketId: string) {
     const peer = this.peerBySocket.get(socketId);
     if (!peer) return;
+
+    const directCallId = this.activeDirectCallIdBySocket.get(socketId)
+      || this.activeDirectCallIdBySocket.get(peer);
+    this.activeDirectCallIdBySocket.delete(socketId);
+    this.activeDirectCallIdBySocket.delete(peer);
+    if (directCallId) await this.callsService.markEnded(directCallId);
 
     this.peerBySocket.delete(socketId);
     this.peerBySocket.delete(peer);
@@ -203,7 +210,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.removeFromWaiting(socket.id);
 
     // если был в звонке — завершаем
-    this.endCall(socket.id);
+    await this.endCall(socket.id);
 
     // пытаемся найти пару
     const other = this.dequeueValidWaiting();
@@ -231,7 +238,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   async onNext(@ConnectedSocket() socket: Socket) {
     // разрываем текущий звонок
     const peer = this.peerBySocket.get(socket.id);
-    this.endCall(socket.id);
+    await this.endCall(socket.id);
 
     if (peer) await this.setStatus(peer, 'IDLE');
     await this.setStatus(socket.id, 'IDLE');
@@ -251,7 +258,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
     socket.to(data.to).emit('signal', { from: socket.id, payload: data.payload });
     if (data.payload.type === 'hangup') {
-      this.endCall(socket.id);
+      await this.endCall(socket.id);
       await this.setStatus(socket.id, 'IDLE');
       await this.setStatus(peer, 'IDLE');
     }
@@ -306,7 +313,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     }
 
     this.removeFromWaiting(socket.id);
-    this.endCall(socket.id);
+    await this.endCall(socket.id);
 
     const call: DirectCall = {
       id: randomUUID(),
@@ -350,11 +357,13 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     await this.callsService.markAnswered(call.id, call.callerUserId, call.calleeUserId);
     this.removeFromWaiting(socket.id);
     this.removeFromWaiting(call.callerSocketId);
-    this.endCall(socket.id);
-    this.endCall(call.callerSocketId);
+    await this.endCall(socket.id);
+    await this.endCall(call.callerSocketId);
 
     this.peerBySocket.set(call.callerSocketId, socket.id);
     this.peerBySocket.set(socket.id, call.callerSocketId);
+    this.activeDirectCallIdBySocket.set(call.callerSocketId, call.id);
+    this.activeDirectCallIdBySocket.set(socket.id, call.id);
     await this.setStatus(call.callerSocketId, 'IN_CALL');
     await this.setStatus(socket.id, 'IN_CALL');
 
@@ -417,7 +426,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     console.log('[ws] disconnected', socket.id);
     this.removeFromWaiting(socket.id);
     await this.cancelDirectCallsForSocket(socket.id);
-    this.endCall(socket.id);
+    await this.endCall(socket.id);
     this.unbindUserSocket(socket.id);
     await this.prisma.socketSession.deleteMany({ where: { socketId: socket.id } });
   }

@@ -134,7 +134,8 @@ a.block:hover {
 
   /* размеры по умолчанию (горизонтально) */
   width: min(28vw, 320px);
-  height: min(28vh, 180px);
+  height: auto;
+  aspect-ratio: var(--local-video-aspect, 16 / 9);
 
   border-radius: 14px;
   overflow: hidden;
@@ -163,7 +164,6 @@ a.block:hover {
 .localPip.portrait {
   /* если камера вертикальная — делаем выше, уже */
   width: min(24vw, 220px);
-  height: min(24vh, 360px);
 }
 
 .localPip video {

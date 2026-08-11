@@ -874,6 +874,11 @@ function MainApp() {
   }
 
   async function resolveFriendRequest(id: string, action: 'approve' | 'reject') {
+    if (action === 'reject') {
+      const request = friendRequests.find((item) => item.id === id);
+      const name = request ? getUserName(request.sender) : 'этого пользователя';
+      if (!window.confirm(`Отклонить заявку от ${name}?`)) return;
+    }
     const res = await fetch(`${BACKEND_URL}/api/friend-requests/${encodeURIComponent(id)}/${action}`, {
       method: 'POST',
       credentials: 'include',
@@ -883,6 +888,9 @@ function MainApp() {
   }
 
   async function cancelFriendRequest(id: string) {
+    const request = sentFriendRequests.find((item) => item.id === id);
+    const name = request ? getUserName(request.receiver) : 'этого пользователя';
+    if (!window.confirm(`Отозвать заявку для ${name}?`)) return;
     const res = await fetch(`${BACKEND_URL}/api/friend-requests/${encodeURIComponent(id)}/cancel`, { method: 'POST', credentials: 'include' });
     if (res.ok) await loadSocialData();
   }
@@ -1221,6 +1229,7 @@ function MainApp() {
           {
             left: `${localPipPosition.x}px`,
             top: `${localPipPosition.y}px`,
+            '--local-video-aspect': mediaContext?.videoAspectRatio || 16 / 9,
           } as React.CSSProperties
         }
         onClick={(event) => event.stopPropagation()}

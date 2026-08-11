@@ -143,9 +143,21 @@ export class FriendsService {
 
   async removeFriend(userId: string, friendId: string) {
     if (userId === friendId) throw new BadRequestException('Cannot remove yourself');
-    await this.prisma.friendship.deleteMany({
-      where: { OR: [{ userId, friendId }, { userId: friendId, friendId: userId }] },
-    });
+    await this.prisma.$transaction([
+      this.prisma.friendship.deleteMany({
+        where: { OR: [{ userId, friendId }, { userId: friendId, friendId: userId }] },
+      }),
+      this.prisma.friendRequest.updateMany({
+        where: {
+          status: 'ACCEPTED',
+          OR: [
+            { senderId: userId, receiverId: friendId },
+            { senderId: friendId, receiverId: userId },
+          ],
+        },
+        data: { status: 'REJECTED' },
+      }),
+    ]);
     return { ok: true };
   }
 

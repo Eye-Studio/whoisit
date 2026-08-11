@@ -194,6 +194,7 @@ model CallLog {
   direction CallDirection
   outcome   CallOutcome
   startedAt DateTime      @default(now())
+  answeredAt DateTime?
   endedAt   DateTime?
   user      User          @relation("CallLogUser", fields: [userId], references: [id])
   peer      User          @relation("CallLogPeer", fields: [peerId], references: [id])

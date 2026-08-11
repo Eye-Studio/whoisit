@@ -42,13 +42,11 @@ export class FcmService {
 
   async notifyFriendRequest(receiverId: string, requestId: string, senderName: string, senderShareId: string) {
     await this.notifyUser(receiverId, {
-      notification: {
-        title: 'Новая заявка в друзья',
-        body: `${senderName} хочет добавить тебя в друзья`,
-      },
       data: {
         type: 'friend_request',
         requestId,
+        title: 'Новая заявка в друзья',
+        body: `${senderName} хочет добавить тебя в друзья`,
         url: this.profileUrl(senderShareId),
         shareId: senderShareId,
       },
@@ -57,8 +55,12 @@ export class FcmService {
 
   async notifyFriendRequestRejected(receiverId: string, rejectingName: string, shareId: string) {
     await this.notifyUser(receiverId, {
-      notification: { title: 'Заявка отклонена', body: `${rejectingName} отклонил твою заявку в друзья` },
-      data: { type: 'friend_request_rejected', url: this.profileUrl(shareId) },
+      data: {
+        type: 'friend_request_rejected',
+        title: 'Заявка отклонена',
+        body: `${rejectingName} отклонил твою заявку в друзья`,
+        url: this.profileUrl(shareId),
+      },
     });
   }
 
@@ -68,12 +70,10 @@ export class FcmService {
 
   async notifyFriendRequestAccepted(receiverId: string, accepterName: string, accepterShareId: string) {
     await this.notifyUser(receiverId, {
-      notification: {
-        title: 'Заявка принята',
-        body: `${accepterName} теперь у тебя в друзьях`,
-      },
       data: {
         type: 'friend_request_accepted',
+        title: 'Заявка принята',
+        body: `${accepterName} теперь у тебя в друзьях`,
         url: this.profileUrl(accepterShareId),
         shareId: accepterShareId,
       },

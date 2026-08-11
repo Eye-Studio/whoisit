@@ -34,7 +34,18 @@ export class CallsService {
   }
 
   async markAnswered(callId: string, callerId: string, calleeId: string) {
-    await this.finishPair(callId, callerId, calleeId, 'ANSWERED', 'ANSWERED');
+    const answeredAt = new Date();
+    await this.prisma.callLog.updateMany({
+      where: { callId, userId: { in: [callerId, calleeId] } },
+      data: { outcome: 'ANSWERED', answeredAt, endedAt: null },
+    });
+  }
+
+  async markEnded(callId: string) {
+    await this.prisma.callLog.updateMany({
+      where: { callId, outcome: 'ANSWERED', endedAt: null },
+      data: { endedAt: new Date() },
+    });
   }
 
   async markDeclined(callId: string, callerId: string, calleeId: string) {

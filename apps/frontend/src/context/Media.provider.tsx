@@ -11,6 +11,7 @@ import React, {
 type MediaState = {
   started: boolean;
   portrait?: boolean;
+  videoAspectRatio: number;
   micEnabled: boolean;
   camEnabled: boolean;
 
@@ -84,12 +85,24 @@ async function enumerateAll() {
   return { cameras, micsRaw, outputs };
 }
 
+function videoConstraints(deviceId?: string | null): MediaTrackConstraints {
+  return {
+    ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+    width: { ideal: 1280, max: 1920 },
+    height: { ideal: 720, max: 1080 },
+    frameRate: { ideal: 30, max: 30 },
+    aspectRatio: { ideal: 16 / 9 },
+    resizeMode: { ideal: 'none' },
+  } as MediaTrackConstraints;
+}
+
 export function MediaProvider({ children }: { children: React.ReactNode }) {
   const streamRef = useRef<MediaStream | null>(null);
   const myVideoRef = useRef<HTMLVideoElement | null>(null);
 
   const [started, setStarted] = useState(false);
   const [portait, setPortrait] = useState(false);
+  const [videoAspectRatio, setVideoAspectRatio] = useState(16 / 9);
 
   const [micEnabled, setMicEnabledState] = useState(true);
   const [camEnabled, setCamEnabledState] = useState(true);
@@ -131,6 +144,18 @@ export function MediaProvider({ children }: { children: React.ReactNode }) {
     v.playsInline = true;
     v.autoplay = true;
     v.play().catch(() => {});
+    const syncGeometry = () => {
+      const settings = s.getVideoTracks()[0]?.getSettings();
+      const width = v.videoWidth || settings?.width || 0;
+      const height = v.videoHeight || settings?.height || 0;
+      if (width > 0 && height > 0) {
+        setPortrait(height > width);
+        setVideoAspectRatio(width / height);
+      }
+    };
+    v.onloadedmetadata = syncGeometry;
+    v.onresize = syncGeometry;
+    syncGeometry();
   }, []);
 
   // --- core: refresh devices + apply filtering rules ---
@@ -244,7 +269,7 @@ export function MediaProvider({ children }: { children: React.ReactNode }) {
     // start -> получаем audio+video. mic по текущему currentMicId (default или выбранный)
     const constraints: MediaStreamConstraints = {
       audio: currentMicId === 'default' ? true : { deviceId: { exact: currentMicId } },
-      video: currentCameraId ? { deviceId: { exact: currentCameraId } } : true,
+      video: videoConstraints(currentCameraId),
     };
 
     const stream = await navigator.mediaDevices.getUserMedia(constraints);
@@ -325,7 +350,7 @@ export function MediaProvider({ children }: { children: React.ReactNode }) {
   const switchVideoDevice = useCallback(
     async (deviceId: string) => {
       const newStream = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: { exact: deviceId } },
+        video: videoConstraints(deviceId),
         audio: false,
       });
 
@@ -451,7 +476,8 @@ export function MediaProvider({ children }: { children: React.ReactNode }) {
       cameras,
       mics,
       outputs,
-      portait,
+      portrait: portait,
+      videoAspectRatio,
 
       start,
       stop,
@@ -473,6 +499,7 @@ export function MediaProvider({ children }: { children: React.ReactNode }) {
     [
       started,
       portait,
+      videoAspectRatio,
       micEnabled,
       camEnabled,
       currentCameraId,
