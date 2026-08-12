@@ -350,7 +350,11 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   ) {
     const userId = this.userIdBySocket.get(socket.id);
     const call = data.callId ? this.directCalls.get(data.callId) : null;
-    if (!userId || !call || call.calleeUserId !== userId) return;
+    if (!userId || !call || call.calleeUserId !== userId) {
+      this.logger.warn(`direct:accept rejected callId=${data.callId || 'missing'} socket=${socket.id} authenticated=${Boolean(userId)} pending=${Boolean(call)}`);
+      return;
+    }
+    this.logger.log(`direct:accept callId=${call.id} calleeSocket=${socket.id} callerSocket=${call.callerSocketId}`);
     if (!this.io.sockets.sockets.get(call.callerSocketId)) {
       this.directCalls.delete(call.id);
       await this.callsService.markUnavailable(call.id, call.callerUserId, call.calleeUserId);
@@ -379,6 +383,23 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
       if (calleeSocketId !== socket.id) this.io.to(calleeSocketId).emit('direct:cancelled', { callId: call.id });
     }
+  }
+
+  @SubscribeMessage('direct:end')
+  async onDirectEnd(
+    @MessageBody() data: { callId?: string },
+    @ConnectedSocket() socket: Socket,
+  ) {
+    const peerSocketId = this.peerBySocket.get(socket.id);
+    const activeCallId = this.activeDirectCallIdBySocket.get(socket.id);
+    if (!peerSocketId || !activeCallId || activeCallId !== data.callId) {
+      this.logger.warn(`direct:end ignored callId=${data.callId || 'missing'} socket=${socket.id} activeCallId=${activeCallId || 'none'}`);
+      return;
+    }
+    this.logger.log(`direct:end callId=${activeCallId} socket=${socket.id} peer=${peerSocketId}`);
+    await this.endCall(socket.id);
+    await this.setStatus(socket.id, 'IDLE');
+    await this.setStatus(peerSocketId, 'IDLE');
   }
 
   @SubscribeMessage('direct:decline')
@@ -442,7 +463,11 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       this.logger.log(`Recovered socket ${socket.id} without ending its active call`);
       await this.setStatus(socket.id, 'IN_CALL');
     }
-    socket.emit('ready', { socketId: socket.id, authenticated: Boolean(userId) });
+    socket.emit('ready', {
+      socketId: socket.id,
+      authenticated: Boolean(userId),
+      iceServers: userId ? this.getIceServers() : [],
+    });
   }
 
   async handleDisconnect(socket: Socket) {
@@ -520,5 +545,23 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
         from: caller,
       });
     }
+  }
+
+  private getIceServers() {
+    const servers: Array<{ urls: string[]; username?: string; credential?: string }> = [
+      { urls: ['stun:stun.l.google.com:19302', 'stun:global.stun.twilio.com:3478'] },
+    ];
+    const host = process.env.TURN_SERVER_NAME;
+    const username = process.env.TURN_USERNAME;
+    const credential = process.env.TURN_PASSWORD;
+    const port = process.env.TURN_PORT || '3478';
+    if (host && username && credential) {
+      servers.push({
+        urls: [`turn:${host}:${port}?transport=udp`, `turn:${host}:${port}?transport=tcp`],
+        username,
+        credential,
+      });
+    }
+    return servers;
   }
 }
