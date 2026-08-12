@@ -206,6 +206,21 @@ export class ApnsService {
     });
   }
 
+  async notifyUserOnline(receiverId: string, user: NonNullable<ApnsPayload['caller']>) {
+    await this.notifyUser(receiverId, {
+      aps: {
+        alert: {
+          title: 'Абонент снова в сети',
+          body: `${user.displayName || user.email || 'Пользователь Кто Там'} появился в сети`,
+        },
+        sound: 'default',
+      },
+      type: 'user_online',
+      caller: user,
+      url: this.profileUrl(user.shareId),
+    });
+  }
+
   async notifyCallCancelled(receiverId: string, callId: string) {
     await this.notifyUser(receiverId, {
       aps: { 'content-available': 1 },

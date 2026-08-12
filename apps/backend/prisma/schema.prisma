@@ -36,10 +36,25 @@ model User {
   reportsCreated     UserReport[]        @relation("Reporter")
   reportsReceived    UserReport[]        @relation("Reported")
   supportRequests    SupportRequest[]
+  onlineWatchesCreated UserOnlineWatch[] @relation("OnlineWatchWatcher")
+  onlineWatchesReceived UserOnlineWatch[] @relation("OnlineWatchSubject")
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   termsAcceptedAt    DateTime?
   termsVersion       String?
+}
+
+model UserOnlineWatch {
+  id        String   @id @default(uuid())
+  watcherId String
+  subjectId String
+  callId    String?
+  watcher   User     @relation("OnlineWatchWatcher", fields: [watcherId], references: [id], onDelete: Cascade)
+  subject   User     @relation("OnlineWatchSubject", fields: [subjectId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([watcherId, subjectId])
+  @@index([subjectId, createdAt])
 }
 
 model SupportRequest {

@@ -122,6 +122,21 @@ export class FcmService {
     });
   }
 
+  async notifyUserOnline(receiverId: string, user: PublicUser) {
+    await this.notifyUser(receiverId, {
+      notification: {
+        title: 'Абонент снова в сети',
+        body: `${user.displayName || user.email || 'Пользователь Кто Там'} появился в сети`,
+      },
+      data: {
+        type: 'user_online',
+        userId: user.id,
+        shareId: user.shareId,
+      },
+      android: { priority: 'high' },
+    });
+  }
+
   async countTokens(userId: string) {
     return this.prisma.androidPushToken.count({ where: { userId } });
   }

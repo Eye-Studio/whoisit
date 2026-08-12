@@ -27,6 +27,7 @@ type DirectCall = {
   callerSocketId: string;
   callerUserId: string;
   calleeUserId: string;
+  deliveryAttempt: number;
 };
 
 @WebSocketGateway({
@@ -56,6 +57,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   private socketsByUserId = new Map<string, Set<string>>();
   private directCalls = new Map<string, DirectCall>();
   private disconnectCleanupTimers = new Map<string, NodeJS.Timeout>();
+  private directDeliveryTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(
     private prisma: PrismaService,
@@ -181,6 +183,76 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     }
   }
 
+  private clearDirectDeliveryTimer(callId: string) {
+    const timer = this.directDeliveryTimers.get(callId);
+    if (timer) clearTimeout(timer);
+    this.directDeliveryTimers.delete(callId);
+  }
+
+  private markDirectCallRinging(call: DirectCall) {
+    this.clearDirectDeliveryTimer(call.id);
+    this.io.to(call.callerSocketId).emit('direct:ringing', { callId: call.id });
+  }
+
+  private scheduleDirectDeliveryCheck(callId: string) {
+    this.clearDirectDeliveryTimer(callId);
+    const timer = setTimeout(() => void this.checkDirectDelivery(callId), 4_000);
+    this.directDeliveryTimers.set(callId, timer);
+  }
+
+  private async checkDirectDelivery(callId: string) {
+    this.directDeliveryTimers.delete(callId);
+    const call = this.directCalls.get(callId);
+    if (!call) return;
+    const sockets = this.socketsByUserId.get(call.calleeUserId) || new Set<string>();
+    if (sockets.size) {
+      const caller = await this.getPublicUser(call.callerUserId);
+      for (const socketId of sockets) {
+        this.io.to(socketId).emit('direct:incoming', { callId: call.id, from: caller });
+      }
+      this.markDirectCallRinging(call);
+      return;
+    }
+    call.deliveryAttempt += 1;
+    if (call.deliveryAttempt < 3) {
+      this.logger.log(`direct:delivery retry=${call.deliveryAttempt + 1}/3 callId=${call.id}`);
+      this.scheduleDirectDeliveryCheck(call.id);
+      return;
+    }
+
+    this.directCalls.delete(call.id);
+    await this.callsService.markUnavailable(call.id, call.callerUserId, call.calleeUserId);
+    const caller = await this.getPublicUser(call.callerUserId);
+    if (caller) {
+      await this.apnsService.notifyMissedCall(call.calleeUserId, call.id, caller);
+      await this.fcmService.notifyMissedCall(call.calleeUserId, call.id, caller);
+    }
+    await this.prisma.userOnlineWatch.upsert({
+      where: { watcherId_subjectId: { watcherId: call.callerUserId, subjectId: call.calleeUserId } },
+      create: { watcherId: call.callerUserId, subjectId: call.calleeUserId, callId: call.id },
+      update: { callId: call.id, createdAt: new Date() },
+    });
+    this.io.to(call.callerSocketId).emit('direct:unavailable', { reason: 'offline', callId: call.id });
+    this.logger.log(`direct:delivery failed after 3 attempts callId=${call.id}`);
+  }
+
+  private async notifyOnlineWatchers(subjectId: string) {
+    const subject = await this.getPublicUser(subjectId);
+    if (!subject) return;
+    const watches = await this.prisma.userOnlineWatch.findMany({ where: { subjectId } });
+    for (const watch of watches) {
+      if (!(await this.areFriends(watch.watcherId, subjectId))) {
+        await this.prisma.userOnlineWatch.delete({ where: { id: watch.id } });
+        continue;
+      }
+      await Promise.all([
+        this.apnsService.notifyUserOnline(watch.watcherId, subject),
+        this.fcmService.notifyUserOnline(watch.watcherId, subject),
+      ]);
+      await this.prisma.userOnlineWatch.delete({ where: { id: watch.id } });
+    }
+  }
+
   private getPublicUser(userId: string) {
     return this.prisma.user.findUnique({
       where: { id: userId },
@@ -195,6 +267,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       }
 
       this.directCalls.delete(callId);
+      this.clearDirectDeliveryTimer(callId);
       if (call.callerSocketId === socketId) {
         await this.callsService.markCallerCancelled(call.id, call.callerUserId, call.calleeUserId);
         await this.apnsService.notifyCallCancelled(call.calleeUserId, call.id);
@@ -311,12 +384,6 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.logger.log(
       `direct:call caller=${callerUserId} friend=${friendId} onlineSockets=${calleeSockets.size} voipTokens=${voipTokenCount} androidTokens=${androidTokenCount}`,
     );
-    if (!calleeSockets.size && voipTokenCount === 0 && androidTokenCount === 0) {
-      await this.callsService.markUnavailable(randomUUID(), callerUserId, friendId);
-      socket.emit('direct:unavailable', { reason: 'offline' });
-      return;
-    }
-
     this.removeFromWaiting(socket.id);
     await this.endCall(socket.id);
 
@@ -325,6 +392,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       callerSocketId: socket.id,
       callerUserId,
       calleeUserId: friendId,
+      deliveryAttempt: 0,
     };
     this.directCalls.set(call.id, call);
     await this.callsService.startDirectCall(call.id, callerUserId, friendId);
@@ -341,6 +409,8 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
         from: caller,
       });
     }
+    if (calleeSockets.size) this.markDirectCallRinging(call);
+    else this.scheduleDirectDeliveryCheck(call.id);
   }
 
   @SubscribeMessage('direct:accept')
@@ -357,12 +427,14 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.logger.log(`direct:accept callId=${call.id} calleeSocket=${socket.id} callerSocket=${call.callerSocketId}`);
     if (!this.io.sockets.sockets.get(call.callerSocketId)) {
       this.directCalls.delete(call.id);
+      this.clearDirectDeliveryTimer(call.id);
       await this.callsService.markUnavailable(call.id, call.callerUserId, call.calleeUserId);
       socket.emit('direct:cancelled', { callId: call.id });
       return;
     }
 
     this.directCalls.delete(call.id);
+    this.clearDirectDeliveryTimer(call.id);
     await this.callsService.markAnswered(call.id, call.callerUserId, call.calleeUserId);
     this.removeFromWaiting(socket.id);
     this.removeFromWaiting(call.callerSocketId);
@@ -412,6 +484,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     if (!userId || !call || call.calleeUserId !== userId) return;
 
     this.directCalls.delete(call.id);
+    this.clearDirectDeliveryTimer(call.id);
     await this.callsService.markDeclined(call.id, call.callerUserId, call.calleeUserId);
     this.io.to(call.callerSocketId).emit('direct:declined', { callId: call.id });
     for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
@@ -432,6 +505,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     if (!callerUserId || !call || call.callerUserId !== callerUserId) return;
 
     this.directCalls.delete(call.id);
+    this.clearDirectDeliveryTimer(call.id);
     await this.callsService.markCallerCancelled(call.id, call.callerUserId, call.calleeUserId);
     await this.apnsService.notifyCallCancelled(call.calleeUserId, call.id);
     await this.fcmService.notifyCallCancelled(call.calleeUserId, call.id);
@@ -451,10 +525,14 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     const userId = await this.sessionService.getUserIdFromCookieHeader(socket.handshake.headers.cookie);
     let resumedActiveCall = false;
     if (userId) {
+      const wasOffline = !(this.socketsByUserId.get(userId)?.size);
       resumedActiveCall = this.rebindDisconnectedCallSocket(socket.id, userId);
       if (!resumedActiveCall) this.bindUserSocket(socket.id, userId);
       this.rebindPendingOutgoingCalls(socket.id, userId);
       await this.emitPendingDirectCalls(socket, userId);
+      if (wasOffline) void this.notifyOnlineWatchers(userId).catch((error) => {
+        this.logger.error(`Failed online watcher notification subject=${userId}`, error);
+      });
     }
     const recoveredActiveCall = socket.recovered && this.peerBySocket.has(socket.id);
     if (!recoveredActiveCall && !resumedActiveCall) {
@@ -544,6 +622,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
         callId: call.id,
         from: caller,
       });
+      this.markDirectCallRinging(call);
     }
   }
 
