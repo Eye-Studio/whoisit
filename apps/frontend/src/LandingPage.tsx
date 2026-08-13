@@ -17,6 +17,7 @@ function StoreLinks() {
 export function LandingPage() {
   useEffect(() => {
     document.body.classList.add('landingBody');
+    document.documentElement.classList.add('landingRoot');
     const page = document.querySelector<HTMLElement>('.landingPage');
     const revealTargets = document.querySelectorAll<HTMLElement>('[data-reveal]');
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -42,6 +43,7 @@ export function LandingPage() {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       document.body.classList.remove('landingBody');
+      document.documentElement.classList.remove('landingRoot');
       observer.disconnect();
       window.removeEventListener('scroll', onScroll);
       if (frame) window.cancelAnimationFrame(frame);

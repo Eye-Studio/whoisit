@@ -9,7 +9,7 @@ body {
 .appLegalLinks { position: fixed; left: 14px; bottom: 10px; z-index: 20; display: flex; gap: 12px; font-size: 11px; opacity: .55; }
 .appLegalLinks a { color: #fff; text-decoration: none; }
 .appLegalLinks a:hover { text-decoration: underline; opacity: 1; }
-.legalPage { position:relative; isolation:isolate; min-height:100vh; padding:0 24px; color:#f4f2ec; background:#080a0b; overflow:auto; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; }
+.legalPage { position:relative; isolation:isolate; min-height:100vh; padding:0 24px; color:#f4f2ec; background:#000; overflow:auto; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; }
 .legalAtmosphere { position:absolute; inset:0; z-index:-1; overflow:hidden; pointer-events:none; }
 .legalAtmosphere i { position:absolute; left:var(--x); top:var(--y); width:var(--size); aspect-ratio:1; border-radius:50%; opacity:var(--opacity); background:#fff; filter:blur(.5px); pointer-events:none; }
 .legalNav { position:relative; z-index:2; max-width:980px; min-height:104px; margin:0 auto; display:flex; justify-content:space-between; gap:28px; align-items:center; border-bottom:1px solid #25292b; }
