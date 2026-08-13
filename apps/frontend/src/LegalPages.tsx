@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { CSSProperties, FormEvent, useState } from 'react';
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || window.location.origin;
 
@@ -8,15 +8,28 @@ const updated = '5 августа 2026 года';
 
 export function LegalPage({ kind }: { kind: LegalPageKind }) {
   return <main className="legalPage">
+    <div className="legalAtmosphere" aria-hidden="true">
+      {Array.from({ length: 28 }, (_, index) => <i key={index} style={{ '--x': `${(index * 37 + 7) % 97}%`, '--y': `${(index * 23 + 5) % 96}%`, '--size': `${3 + (index * 5) % 15}px`, '--opacity': `${.05 + (index % 5) * .025}` } as CSSProperties} />)}
+    </div>
     <nav className="legalNav">
-      <a href="/">Кто Там</a>
+      <a className="legalBrand" href="/" aria-label="Кто Там — главная"><img src="/landing/logo-kto-tam.png" alt="Кто Там" /></a>
       <div><a href="/privacy">Конфиденциальность</a><a href="/terms">Условия</a><a href="/support">Поддержка</a></div>
     </nav>
     {kind === 'privacy' && <Privacy />}
     {kind === 'terms' && <Terms />}
     {kind === 'support' && <SupportForm />}
     {kind === 'account-deletion' && <AccountDeletion />}
+    <footer className="legalFooter"><span>© {new Date().getFullYear()} Кто Там</span><a href="/web">Открыть веб‑версию →</a></footer>
   </main>;
+}
+
+function FeedbackCallout() {
+  return <aside className="legalFeedback">
+    <span>Обратная связь</span>
+    <h2>Остался вопрос?</h2>
+    <p>Расскажи, что непонятно или что можно сделать лучше. Мы читаем каждое обращение.</p>
+    <a href="/support">Написать нам <b>→</b></a>
+  </aside>;
 }
 
 function Privacy() {
@@ -43,6 +56,7 @@ function Privacy() {
     <p>Пользователь может отозвать системные разрешения, заблокировать другого пользователя, отправить жалобу и запросить удаление. Передача между приложением и сервером защищена HTTPS; медиасоединения WebRTC шифруются. Ни один способ защиты не исключает риск полностью.</p>
     <h2>Возраст</h2>
     <p>Сервис предназначен только для лиц 18 лет и старше и не предназначен для детей. Если стало известно, что ребёнок передал данные, сообщите через поддержку для их удаления.</p>
+    <FeedbackCallout />
   </article>;
 }
 
@@ -66,6 +80,7 @@ function Terms() {
     <p>Не передавайте доступ к аккаунту другим людям. Сервис предоставляется по мере доступности; работа сети, уведомлений и WebRTC не гарантируется без перебоев. Пользователь может прекратить использование и удалить аккаунт в приложении.</p>
     <h2>Изменения</h2>
     <p>При существенном обновлении условий приложение может запросить новое согласие. Продолжение использования после принятия новой версии означает согласие с ней.</p>
+    <FeedbackCallout />
   </article>;
 }
 
@@ -87,6 +102,7 @@ function SupportForm({ deletion = false }: { deletion?: boolean }) {
   }
 
   return <article className="legalCard">
+    <span className="legalEyebrow">{deletion ? 'Управление данными' : 'Обратная связь'}</span>
     <h1>{deletion ? 'Запрос на удаление аккаунта' : 'Поддержка'}</h1>
     <p>{deletion ? 'Быстрее всего удалить аккаунт внутри приложения: Профиль → Удалить аккаунт. Если доступа к приложению нет, отправьте запрос ниже.' : 'Опишите проблему или вопрос. Для ответа укажите действующий email.'}</p>
     {state === 'sent' ? <div className="supportSuccess">Запрос отправлен. Сохраните страницу и ожидайте ответ на указанный email.</div> : <form className="supportForm" onSubmit={submit}>

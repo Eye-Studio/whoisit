@@ -109,6 +109,13 @@ export function LandingPage() {
         <div><span>Только друзья</span><span>Выборочная видимость</span><span>Можно выключить в любой момент</span></div>
       </section>
 
+      <section className="landingFeedback" data-reveal>
+        <span className="landingEyebrow">Обратная связь</span>
+        <h2>Есть вопрос<br />или идея?</h2>
+        <p>Напиши нам о проблеме, предложении или просто расскажи, чего не хватает в «Кто Там».</p>
+        <a href="/support">Написать нам <span>→</span></a>
+      </section>
+
       <section className="landingDownload" id="download" data-reveal>
         <div><span className="landingEyebrow">Кто там?</span><h2>Давай узнаем.</h2></div>
         <StoreLinks />
