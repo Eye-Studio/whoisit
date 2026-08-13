@@ -38,10 +38,42 @@ model User {
   supportRequests    SupportRequest[]
   onlineWatchesCreated UserOnlineWatch[] @relation("OnlineWatchWatcher")
   onlineWatchesReceived UserOnlineWatch[] @relation("OnlineWatchSubject")
+  locationSharingEnabled Boolean           @default(false)
+  locationVisibility     LocationVisibility @default(ALL_FRIENDS)
+  location              UserLocation?
+  locationRecipients    LocationShareRecipient[] @relation("LocationOwner")
+  locationsSharedWithMe LocationShareRecipient[] @relation("LocationViewer")
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   termsAcceptedAt    DateTime?
   termsVersion       String?
+}
+
+enum LocationVisibility {
+  ALL_FRIENDS
+  SELECTED
+}
+
+model LocationShareRecipient {
+  ownerId   String
+  viewerId  String
+  owner     User @relation("LocationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  viewer    User @relation("LocationViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([ownerId, viewerId])
+  @@index([viewerId])
+}
+
+model UserLocation {
+  userId    String   @id
+  latitude  Float
+  longitude Float
+  accuracy  Float?
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([updatedAt])
 }
 
 model UserOnlineWatch {
@@ -49,12 +81,18 @@ model UserOnlineWatch {
   watcherId String
   subjectId String
   callId    String?
+  reason    OnlineWatchReason @default(OFFLINE)
   watcher   User     @relation("OnlineWatchWatcher", fields: [watcherId], references: [id], onDelete: Cascade)
   subject   User     @relation("OnlineWatchSubject", fields: [subjectId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
 
   @@unique([watcherId, subjectId])
   @@index([subjectId, createdAt])
+}
+
+enum OnlineWatchReason {
+  OFFLINE
+  BUSY
 }
 
 model SupportRequest {

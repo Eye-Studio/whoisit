@@ -137,6 +137,17 @@ export class FcmService {
     });
   }
 
+  async notifyUserAvailable(receiverId: string, user: PublicUser) {
+    await this.notifyUser(receiverId, {
+      notification: {
+        title: 'Абонент закончил разговор',
+        body: `${user.displayName || user.email || 'Пользователь Кто Там'} снова может ответить — позвоните ещё раз`,
+      },
+      data: { type: 'user_available', userId: user.id, shareId: user.shareId },
+      android: { priority: 'high' },
+    });
+  }
+
   async countTokens(userId: string) {
     return this.prisma.androidPushToken.count({ where: { userId } });
   }

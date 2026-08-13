@@ -36,7 +36,7 @@ type DirectCall = {
     credentials: true,
   },
   connectionStateRecovery: {
-    maxDisconnectionDuration: 15_000,
+    maxDisconnectionDuration: 30_000,
     skipMiddlewares: false,
   },
 })
@@ -58,6 +58,8 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   private directCalls = new Map<string, DirectCall>();
   private disconnectCleanupTimers = new Map<string, NodeJS.Timeout>();
   private directDeliveryTimers = new Map<string, NodeJS.Timeout>();
+  private presenceSubscriptions = new Map<string, Set<string>>();
+  private foregroundSockets = new Set<string>();
 
   constructor(
     private prisma: PrismaService,
@@ -90,6 +92,8 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   private async endCall(socketId: string) {
     const peer = this.peerBySocket.get(socketId);
     if (!peer) return;
+    const participantUserIds = [this.userIdBySocket.get(socketId), this.userIdBySocket.get(peer)]
+      .filter((id): id is string => Boolean(id));
 
     const directCallId = this.activeDirectCallIdBySocket.get(socketId)
       || this.activeDirectCallIdBySocket.get(peer);
@@ -102,6 +106,11 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
     this.io.to(peer).emit('peer:ended', { peerId: socketId });
     this.io.to(socketId).emit('peer:ended', { peerId: peer });
+    for (const userId of participantUserIds) {
+      this.broadcastPresence(userId);
+      void this.notifyBusyWatchers(userId).catch((error) =>
+        this.logger.error(`Failed busy watcher notification subject=${userId}`, error));
+    }
   }
 
   private bindUserSocket(socketId: string, userId: string) {
@@ -109,6 +118,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     const sockets = this.socketsByUserId.get(userId) || new Set<string>();
     sockets.add(socketId);
     this.socketsByUserId.set(userId, sockets);
+    this.broadcastPresence(userId);
   }
 
   private unbindUserSocket(socketId: string) {
@@ -119,6 +129,9 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     const sockets = this.socketsByUserId.get(userId);
     sockets?.delete(socketId);
     if (!sockets?.size) this.socketsByUserId.delete(userId);
+    this.foregroundSockets.delete(socketId);
+    this.presenceSubscriptions.delete(socketId);
+    this.broadcastPresence(userId);
   }
 
   private async areFriends(userId: string, friendId: string) {
@@ -167,20 +180,60 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     return this.isUserInActiveCall(userId) || this.isUserInPendingDirectCall(userId);
   }
 
-  private async notifyBusyMissedCall(
-    receiverId: string,
-    callId: string,
-    caller: Awaited<ReturnType<SignalingGateway['getPublicUser']>>,
-  ) {
-    if (!caller) return;
-    await this.apnsService.notifyMissedCall(receiverId, callId, caller);
-    await this.fcmService.notifyMissedCall(receiverId, callId, caller);
-    for (const calleeSocketId of this.socketsByUserId.get(receiverId) || []) {
-      this.io.to(calleeSocketId).emit('direct:missed', {
-        callId,
-        from: caller,
-      });
+  private presenceFor(userId: string) {
+    const sockets = this.socketsByUserId.get(userId) || new Set<string>();
+    if (this.isUserInActiveCall(userId)) return 'busy';
+    if ([...sockets].some((socketId) => this.foregroundSockets.has(socketId))) return 'active';
+    if (sockets.size) return 'online';
+    return 'offline';
+  }
+
+  private isUserForeground(userId: string) {
+    return [...(this.socketsByUserId.get(userId) || [])]
+      .some((socketId) => this.foregroundSockets.has(socketId));
+  }
+
+  private broadcastPresence(userId: string) {
+    const state = this.presenceFor(userId);
+    for (const [socketId, subscriptions] of this.presenceSubscriptions) {
+      if (subscriptions.has(userId)) this.io.to(socketId).emit('presence:update', { userId, state });
     }
+  }
+
+  private broadcastPresenceForCall(call: DirectCall) {
+    this.broadcastPresence(call.callerUserId);
+    this.broadcastPresence(call.calleeUserId);
+  }
+
+  @SubscribeMessage('presence:subscribe')
+  async onPresenceSubscribe(
+    @MessageBody() data: { userIds?: string[] },
+    @ConnectedSocket() socket: Socket,
+  ) {
+    const viewerId = this.userIdBySocket.get(socket.id);
+    if (!viewerId) return;
+    const requested = [...new Set((data.userIds || []).filter((id) => typeof id === 'string'))].slice(0, 500);
+    const friendships = await this.prisma.friendship.findMany({
+      where: { userId: viewerId, friendId: { in: requested } },
+      select: { friendId: true },
+    });
+    const allowed = new Set(friendships.map(({ friendId }) => friendId));
+    this.presenceSubscriptions.set(socket.id, allowed);
+    socket.emit('presence:snapshot', {
+      users: [...allowed].map((userId) => ({ userId, state: this.presenceFor(userId) })),
+    });
+  }
+
+  @SubscribeMessage('presence:state')
+  onPresenceState(
+    @MessageBody() data: { active?: boolean },
+    @ConnectedSocket() socket: Socket,
+  ) {
+    const userId = this.userIdBySocket.get(socket.id);
+    if (!userId) return;
+    if (data.active) this.foregroundSockets.add(socket.id);
+    else this.foregroundSockets.delete(socket.id);
+    this.broadcastPresence(userId);
   }
 
   private clearDirectDeliveryTimer(callId: string) {
@@ -221,6 +274,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     }
 
     this.directCalls.delete(call.id);
+    this.broadcastPresenceForCall(call);
     await this.callsService.markUnavailable(call.id, call.callerUserId, call.calleeUserId);
     const caller = await this.getPublicUser(call.callerUserId);
     if (caller) {
@@ -229,8 +283,8 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     }
     await this.prisma.userOnlineWatch.upsert({
       where: { watcherId_subjectId: { watcherId: call.callerUserId, subjectId: call.calleeUserId } },
-      create: { watcherId: call.callerUserId, subjectId: call.calleeUserId, callId: call.id },
-      update: { callId: call.id, createdAt: new Date() },
+      create: { watcherId: call.callerUserId, subjectId: call.calleeUserId, callId: call.id, reason: 'OFFLINE' },
+      update: { callId: call.id, reason: 'OFFLINE', createdAt: new Date() },
     });
     this.io.to(call.callerSocketId).emit('direct:unavailable', { reason: 'offline', callId: call.id });
     this.logger.log(`direct:delivery failed after 3 attempts callId=${call.id}`);
@@ -239,7 +293,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   private async notifyOnlineWatchers(subjectId: string) {
     const subject = await this.getPublicUser(subjectId);
     if (!subject) return;
-    const watches = await this.prisma.userOnlineWatch.findMany({ where: { subjectId } });
+    const watches = await this.prisma.userOnlineWatch.findMany({ where: { subjectId, reason: 'OFFLINE' } });
     for (const watch of watches) {
       if (!(await this.areFriends(watch.watcherId, subjectId))) {
         await this.prisma.userOnlineWatch.delete({ where: { id: watch.id } });
@@ -248,6 +302,29 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       await Promise.all([
         this.apnsService.notifyUserOnline(watch.watcherId, subject),
         this.fcmService.notifyUserOnline(watch.watcherId, subject),
+      ]);
+      await this.prisma.userOnlineWatch.delete({ where: { id: watch.id } });
+    }
+  }
+
+  private async notifyBusyWatchers(subjectId: string) {
+    if (this.isUserBusy(subjectId)) return;
+    const subject = await this.getPublicUser(subjectId);
+    if (!subject) return;
+    const watches = await this.prisma.userOnlineWatch.findMany({ where: { subjectId, reason: 'BUSY' } });
+    for (const watch of watches) {
+      const caller = await this.getPublicUser(watch.watcherId);
+      if (!caller || !(await this.areFriends(watch.watcherId, subjectId))) {
+        await this.prisma.userOnlineWatch.delete({ where: { id: watch.id } });
+        continue;
+      }
+      await Promise.all([
+        this.apnsService.notifyUserAvailable(watch.watcherId, subject),
+        this.fcmService.notifyUserAvailable(watch.watcherId, subject),
+        ...(watch.callId ? [
+          this.apnsService.notifyMissedCall(subjectId, watch.callId, caller),
+          this.fcmService.notifyMissedCall(subjectId, watch.callId, caller),
+        ] : []),
       ]);
       await this.prisma.userOnlineWatch.delete({ where: { id: watch.id } });
     }
@@ -267,6 +344,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       }
 
       this.directCalls.delete(callId);
+      this.broadcastPresenceForCall(call);
       this.clearDirectDeliveryTimer(callId);
       if (call.callerSocketId === socketId) {
         await this.callsService.markCallerCancelled(call.id, call.callerUserId, call.calleeUserId);
@@ -279,6 +357,8 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
         this.io.to(calleeSocketId).emit('direct:cancelled', { callId });
       }
+      void this.notifyBusyWatchers(call.callerUserId);
+      void this.notifyBusyWatchers(call.calleeUserId);
     }
   }
 
@@ -373,7 +453,11 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     if (this.isUserBusy(friendId)) {
       const callId = randomUUID();
       await this.callsService.markBusy(callId, callerUserId, friendId);
-      await this.notifyBusyMissedCall(friendId, callId, caller);
+      await this.prisma.userOnlineWatch.upsert({
+        where: { watcherId_subjectId: { watcherId: callerUserId, subjectId: friendId } },
+        create: { watcherId: callerUserId, subjectId: friendId, callId, reason: 'BUSY' },
+        update: { callId, reason: 'BUSY', createdAt: new Date() },
+      });
       socket.emit('direct:unavailable', { reason: 'busy' });
       return;
     }
@@ -395,11 +479,12 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       deliveryAttempt: 0,
     };
     this.directCalls.set(call.id, call);
+    this.broadcastPresenceForCall(call);
     await this.callsService.startDirectCall(call.id, callerUserId, friendId);
     this.logger.log(`direct:call created callId=${call.id} callerSocket=${socket.id}`);
 
     socket.emit('direct:outgoing', { callId: call.id, friendId });
-    if (caller) {
+    if (caller && !this.isUserForeground(friendId)) {
       await this.apnsService.notifyIncomingCall(friendId, call.id, caller);
       await this.fcmService.notifyIncomingCall(friendId, call.id, caller);
     }
@@ -427,6 +512,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.logger.log(`direct:accept callId=${call.id} calleeSocket=${socket.id} callerSocket=${call.callerSocketId}`);
     if (!this.io.sockets.sockets.get(call.callerSocketId)) {
       this.directCalls.delete(call.id);
+      this.broadcastPresenceForCall(call);
       this.clearDirectDeliveryTimer(call.id);
       await this.callsService.markUnavailable(call.id, call.callerUserId, call.calleeUserId);
       socket.emit('direct:cancelled', { callId: call.id });
@@ -434,6 +520,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     }
 
     this.directCalls.delete(call.id);
+    this.broadcastPresenceForCall(call);
     this.clearDirectDeliveryTimer(call.id);
     await this.callsService.markAnswered(call.id, call.callerUserId, call.calleeUserId);
     this.removeFromWaiting(socket.id);
@@ -445,6 +532,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.peerBySocket.set(socket.id, call.callerSocketId);
     this.activeDirectCallIdBySocket.set(call.callerSocketId, call.id);
     this.activeDirectCallIdBySocket.set(socket.id, call.id);
+    this.broadcastPresenceForCall(call);
     await this.setStatus(call.callerSocketId, 'IN_CALL');
     await this.setStatus(socket.id, 'IN_CALL');
 
@@ -484,9 +572,12 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     if (!userId || !call || call.calleeUserId !== userId) return;
 
     this.directCalls.delete(call.id);
+    this.broadcastPresenceForCall(call);
     this.clearDirectDeliveryTimer(call.id);
     await this.callsService.markDeclined(call.id, call.callerUserId, call.calleeUserId);
     this.io.to(call.callerSocketId).emit('direct:declined', { callId: call.id });
+    void this.notifyBusyWatchers(call.callerUserId);
+    void this.notifyBusyWatchers(call.calleeUserId);
     for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
       this.io.to(calleeSocketId).emit('direct:cancelled', { callId: call.id });
     }
@@ -505,8 +596,11 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     if (!callerUserId || !call || call.callerUserId !== callerUserId) return;
 
     this.directCalls.delete(call.id);
+    this.broadcastPresenceForCall(call);
     this.clearDirectDeliveryTimer(call.id);
     await this.callsService.markCallerCancelled(call.id, call.callerUserId, call.calleeUserId);
+    void this.notifyBusyWatchers(call.callerUserId);
+    void this.notifyBusyWatchers(call.calleeUserId);
     await this.apnsService.notifyCallCancelled(call.calleeUserId, call.id);
     await this.fcmService.notifyCallCancelled(call.calleeUserId, call.id);
     for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
@@ -556,7 +650,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       void this.finalizeDisconnectedSocket(socket.id).catch((error) => {
         this.logger.error(`Failed delayed disconnect cleanup for ${socket.id}`, error);
       });
-    }, 17_000);
+    }, 32_000);
     this.disconnectCleanupTimers.set(socket.id, timer);
   }
 

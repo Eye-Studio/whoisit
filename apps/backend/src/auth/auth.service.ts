@@ -63,6 +63,7 @@ export class AuthService {
       where: { id },
       include: {
         accounts: true,
+        locationRecipients: { select: { viewerId: true } },
       },
     });
     if (!user) return null;
@@ -74,6 +75,7 @@ export class AuthService {
       displayName: user.displayName || accountIdentity.name,
       avatarUrl: user.avatarUrl || accountIdentity.avatarUrl,
       profileLabel: accountIdentity.label,
+      locationRecipientIds: user.locationRecipients.map((recipient) => recipient.viewerId),
     };
   }
 

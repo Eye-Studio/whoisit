@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Req, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { Request } from 'express';
 import { SessionService } from '../auth/session.service';
 import { FriendsService } from './friends.service';
@@ -26,6 +26,47 @@ export class FriendsController {
   async listFriends(@Req() req: Request) {
     const userId = await this.requireUserId(req);
     return this.friendsService.listFriends(userId);
+  }
+
+  @Patch('friends/location-sharing')
+  async setLocationSharing(@Body('enabled') enabled: boolean, @Req() req: Request) {
+    return this.friendsService.setLocationSharing(await this.requireUserId(req), enabled === true);
+  }
+
+  @Patch('friends/location-visibility')
+  async setLocationVisibility(
+    @Body('visibility') visibility: string,
+    @Body('friendIds') friendIds: string[] | undefined,
+    @Req() req: Request,
+  ) {
+    return this.friendsService.setLocationVisibility(
+      await this.requireUserId(req),
+      visibility,
+      Array.isArray(friendIds) ? friendIds : [],
+    );
+  }
+
+  @Patch('friends/location')
+  async updateLocation(
+    @Body('latitude') latitude: number,
+    @Body('longitude') longitude: number,
+    @Body('accuracy') accuracy: number | undefined,
+    @Req() req: Request,
+  ) {
+    return this.friendsService.updateLocation(await this.requireUserId(req), latitude, longitude, accuracy);
+  }
+
+  @Get('friends/nearby')
+  async nearby(
+    @Query('latitude') latitude: string,
+    @Query('longitude') longitude: string,
+    @Req() req: Request,
+  ) {
+    return this.friendsService.listNearbyFriends(
+      await this.requireUserId(req),
+      Number(latitude),
+      Number(longitude),
+    );
   }
 
   @Post('friends/:id/remove')

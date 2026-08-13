@@ -141,6 +141,101 @@ export class FriendsService {
     return { friends: friendships.map((friendship) => this.toPublicUser(friendship.friend)) };
   }
 
+  async setLocationSharing(userId: string, enabled: boolean) {
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: userId }, data: { locationSharingEnabled: enabled } }),
+      ...(!enabled ? [this.prisma.userLocation.deleteMany({ where: { userId } })] : []),
+    ]);
+    return { enabled };
+  }
+
+  async setLocationVisibility(userId: string, visibilityValue: string, friendIdsValue: string[]) {
+    const visibility = visibilityValue === 'SELECTED' ? 'SELECTED' : visibilityValue === 'ALL_FRIENDS' ? 'ALL_FRIENDS' : null;
+    if (!visibility) throw new BadRequestException('Invalid location visibility');
+    const friendIds = [...new Set(friendIdsValue.filter((id) => typeof id === 'string' && id && id !== userId))];
+    if (visibility === 'SELECTED') {
+      const accepted = await this.prisma.friendship.count({ where: { userId, friendId: { in: friendIds } } });
+      if (accepted !== friendIds.length) throw new BadRequestException('Location recipients must be friends');
+    }
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: userId }, data: { locationVisibility: visibility } }),
+      this.prisma.locationShareRecipient.deleteMany({ where: { ownerId: userId } }),
+      ...(visibility === 'SELECTED' && friendIds.length
+        ? [this.prisma.locationShareRecipient.createMany({ data: friendIds.map((viewerId) => ({ ownerId: userId, viewerId })) })]
+        : []),
+    ]);
+    return { visibility, friendIds: visibility === 'SELECTED' ? friendIds : [] };
+  }
+
+  async updateLocation(userId: string, latitudeValue: number, longitudeValue: number, accuracyValue?: number) {
+    const latitude = Number(latitudeValue);
+    const longitude = Number(longitudeValue);
+    const accuracy = accuracyValue == null ? null : Number(accuracyValue);
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+        !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+        (accuracy != null && (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > 10_000))) {
+      throw new BadRequestException('Invalid location');
+    }
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { locationSharingEnabled: true } });
+    if (!user?.locationSharingEnabled) throw new BadRequestException('Location sharing is disabled');
+    await this.prisma.userLocation.upsert({
+      where: { userId },
+      create: { userId, latitude, longitude, accuracy },
+      update: { latitude, longitude, accuracy },
+    });
+    return { ok: true };
+  }
+
+  async listNearbyFriends(userId: string, latitudeValue: number, longitudeValue: number) {
+    const latitude = Number(latitudeValue);
+    const longitude = Number(longitudeValue);
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+        !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      throw new BadRequestException('Invalid location');
+    }
+    const staleBefore = new Date(Date.now() - 5 * 60 * 1000);
+    const viewer = await this.prisma.user.findUnique({ where: { id: userId }, select: { locationSharingEnabled: true } });
+    if (!viewer?.locationSharingEnabled) throw new BadRequestException('Location sharing is disabled');
+    const friendships = await this.prisma.friendship.findMany({
+      where: { userId },
+      select: {
+        friend: {
+          select: {
+            id: true, shareId: true, displayName: true, email: true, avatarUrl: true, phoneLast4: true,
+            locationSharingEnabled: true,
+            locationVisibility: true,
+            locationRecipients: { where: { viewerId: userId }, select: { viewerId: true } },
+            location: { select: { latitude: true, longitude: true, accuracy: true, updatedAt: true } },
+          },
+        },
+      },
+    });
+    const nearby = friendships.flatMap(({ friend }) => {
+      const location = friend.location;
+      const allowed = friend.locationVisibility === 'ALL_FRIENDS' || friend.locationRecipients.length > 0;
+      if (!allowed || !friend.locationSharingEnabled || !location || location.updatedAt < staleBefore) return [];
+      const distanceMeters = this.distanceMeters(latitude, longitude, location.latitude, location.longitude);
+      if (distanceMeters > 3000) return [];
+      return [{
+        user: this.toPublicUser(friend),
+        latitude: location.latitude,
+        longitude: location.longitude,
+        accuracy: location.accuracy,
+        updatedAt: location.updatedAt,
+        distanceMeters: Math.round(distanceMeters),
+      }];
+    });
+    return { radiusMeters: 3000, friends: nearby };
+  }
+
+  private distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number) {
+    const radians = (degrees: number) => degrees * Math.PI / 180;
+    const dLat = radians(lat2 - lat1);
+    const dLon = radians(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(radians(lat1)) * Math.cos(radians(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
   async removeFriend(userId: string, friendId: string) {
     if (userId === friendId) throw new BadRequestException('Cannot remove yourself');
     await this.prisma.$transaction([

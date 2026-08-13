@@ -198,6 +198,7 @@ export class ApnsService {
           body: `${caller.displayName || caller.email || 'Пользователь Кто Там'} звонил тебе`,
         },
         sound: 'default',
+        badge: 1,
       },
       type: 'missed_call',
       callId,
@@ -216,6 +217,21 @@ export class ApnsService {
         sound: 'default',
       },
       type: 'user_online',
+      caller: user,
+      url: this.profileUrl(user.shareId),
+    });
+  }
+
+  async notifyUserAvailable(receiverId: string, user: NonNullable<ApnsPayload['caller']>) {
+    await this.notifyUser(receiverId, {
+      aps: {
+        alert: {
+          title: 'Абонент закончил разговор',
+          body: `${user.displayName || user.email || 'Пользователь Кто Там'} снова может ответить — позвоните ещё раз`,
+        },
+        sound: 'default',
+      },
+      type: 'user_available',
       caller: user,
       url: this.profileUrl(user.shareId),
     });
