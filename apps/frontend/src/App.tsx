@@ -1272,7 +1272,15 @@ function MainApp({ rouletteEnabled }: { rouletteEnabled: boolean }) {
           {peerId && <span className="badge">role: {role}</span>}
           {!socketReady && <span className="badge">connecting…</span>}
         </div> */}
-        <LogoSvg className={`logo ${controls ? 'visible' : ''} ${dotClass !== 'dotInCall' ? 'full' : ''}`} />
+        {rouletteEnabled ? (
+          <LogoSvg className={`logo rouletteLogo ${controls ? 'visible' : ''} ${dotClass !== 'dotInCall' ? 'full' : ''}`} />
+        ) : (
+          <img
+            className={`logo whoisitLogo ${controls ? 'visible' : ''} ${dotClass !== 'dotInCall' ? 'full' : ''}`}
+            src="/landing/logo-kto-tam.png"
+            alt="Кто Там"
+          />
+        )}
 
         <div className="topActions">
           <button

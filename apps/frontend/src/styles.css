@@ -279,15 +279,17 @@ a.block:hover {
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .logo {
-  /* background: url('./logo.svg'); */
   width: 200px;
   height: 120px;
-  filter: invert(1);
   margin: -32px -48px;
   opacity: 0.75;
+  object-fit: contain;
   transition: transform 0.3s ease, opacity 0.3s ease;
   transform: translate(-12px, 32px) scale(0.5);
 }
+
+.rouletteLogo { filter: invert(1); }
+.whoisitLogo { filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.28)); }
 
 .icon {
   width: 24px;
