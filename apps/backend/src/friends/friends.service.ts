@@ -193,7 +193,6 @@ export class FriendsService {
         !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
       throw new BadRequestException('Invalid location');
     }
-    const staleBefore = new Date(Date.now() - 5 * 60 * 1000);
     const viewer = await this.prisma.user.findUnique({ where: { id: userId }, select: { locationSharingEnabled: true } });
     if (!viewer?.locationSharingEnabled) throw new BadRequestException('Location sharing is disabled');
     const friendships = await this.prisma.friendship.findMany({
@@ -213,9 +212,10 @@ export class FriendsService {
     const nearby = friendships.flatMap(({ friend }) => {
       const location = friend.location;
       const allowed = friend.locationVisibility === 'ALL_FRIENDS' || friend.locationRecipients.length > 0;
-      if (!allowed || !friend.locationSharingEnabled || !location || location.updatedAt < staleBefore) return [];
+      // A weak or missing connection must not make an allowed friend vanish.
+      // Return the last persisted point and let clients show how old it is.
+      if (!allowed || !friend.locationSharingEnabled || !location) return [];
       const distanceMeters = this.distanceMeters(latitude, longitude, location.latitude, location.longitude);
-      if (distanceMeters > 3000) return [];
       return [{
         user: this.toPublicUser(friend),
         latitude: location.latitude,
