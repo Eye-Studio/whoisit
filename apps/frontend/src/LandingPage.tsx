@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { CSSProperties, useEffect } from 'react';
 import './landing.css';
 
 function StoreLinks() {
@@ -17,11 +17,50 @@ function StoreLinks() {
 export function LandingPage() {
   useEffect(() => {
     document.body.classList.add('landingBody');
-    return () => document.body.classList.remove('landingBody');
+    const page = document.querySelector<HTMLElement>('.landingPage');
+    const revealTargets = document.querySelectorAll<HTMLElement>('[data-reveal]');
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('isVisible');
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.13, rootMargin: '0px 0px -7% 0px' });
+    revealTargets.forEach((target) => observer.observe(target));
+
+    let frame = 0;
+    const updateScroll = () => {
+      frame = 0;
+      page?.style.setProperty('--landing-scroll', `${window.scrollY}`);
+    };
+    const onScroll = () => {
+      if (!frame && !reduceMotion) frame = window.requestAnimationFrame(updateScroll);
+    };
+    updateScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      document.body.classList.remove('landingBody');
+      observer.disconnect();
+      window.removeEventListener('scroll', onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
   }, []);
 
   return (
     <main className="landingPage">
+      <div className="landingAtmosphere" aria-hidden="true">
+        <div className="landingOrbLayer landingOrbLayerBack">
+          <i style={{ '--x': '8%', '--y': '13%', '--size': '5px' } as CSSProperties} /><i style={{ '--x': '81%', '--y': '8%', '--size': '7px' } as CSSProperties} /><i style={{ '--x': '62%', '--y': '31%', '--size': '4px' } as CSSProperties} /><i style={{ '--x': '17%', '--y': '57%', '--size': '8px' } as CSSProperties} /><i style={{ '--x': '91%', '--y': '72%', '--size': '5px' } as CSSProperties} />
+        </div>
+        <div className="landingOrbLayer landingOrbLayerMid">
+          <i style={{ '--x': '25%', '--y': '6%', '--size': '10px' } as CSSProperties} /><i style={{ '--x': '73%', '--y': '22%', '--size': '8px' } as CSSProperties} /><i style={{ '--x': '6%', '--y': '39%', '--size': '12px' } as CSSProperties} /><i style={{ '--x': '86%', '--y': '51%', '--size': '9px' } as CSSProperties} /><i style={{ '--x': '42%', '--y': '79%', '--size': '11px' } as CSSProperties} />
+        </div>
+        <div className="landingOrbLayer landingOrbLayerFront">
+          <i style={{ '--x': '94%', '--y': '17%', '--size': '18px' } as CSSProperties} /><i style={{ '--x': '12%', '--y': '29%', '--size': '15px' } as CSSProperties} /><i style={{ '--x': '67%', '--y': '62%', '--size': '19px' } as CSSProperties} /><i style={{ '--x': '29%', '--y': '91%', '--size': '16px' } as CSSProperties} />
+        </div>
+      </div>
       <header className="landingHeader">
         <a className="landingBrand" href="/" aria-label="Кто Там — главная"><img src="/landing/logo-kto-tam.png" alt="Кто Там" /></a>
         <nav aria-label="Основная навигация">
@@ -32,42 +71,42 @@ export function LandingPage() {
         <a className="landingWebLink" href="/web">Открыть веб‑версию <span>↗</span></a>
       </header>
 
-      <section className="landingHero">
-        <div className="landingHeroCopy">
+      <section className="landingHero" data-reveal>
+        <div className="landingHeroCopy landingRevealCopy">
           <span className="landingEyebrow">Свои становятся ближе</span>
           <h1>Увиделись.<br />Нашлись.<br />Встретились.</h1>
           <p>Видеозвонки и живая геопозиция для тех, кому есть что сказать друг другу не только в чате.</p>
           <StoreLinks />
           <a className="landingInlineWeb" href="/web">или открыть в браузере <span>→</span></a>
         </div>
-        <img className="landingHeroArt" src="/landing/hero-meeting.jpg" alt="Двое друзей выходят из экранов телефонов навстречу друг другу" />
+        <div className="landingArt landingHeroArt"><img src="/landing/hero-meeting.jpg" alt="Двое друзей выходят из экранов телефонов навстречу друг другу" /></div>
       </section>
 
-      <section className="landingFeature landingFeatureCalls" id="calls">
-        <div className="landingFeatureCopy">
+      <section className="landingFeature landingFeatureCalls" id="calls" data-reveal>
+        <div className="landingFeatureCopy landingRevealCopy">
           <span className="landingIndex">01 — Видеозвонки</span>
           <h2>Не переписывайся.<br />Позвони.</h2>
           <p>Сразу видно настроение и слышно голос. Звонок остаётся с тобой в PiP и восстанавливается, если сеть решила пошутить.</p>
           <a href="/web">Попробовать в веб‑версии <span>→</span></a>
         </div>
-        <img src="/landing/hero-calls.jpg" alt="Мультяшные друзья разговаривают по видеосвязи" />
+        <div className="landingArt landingRevealArt"><img src="/landing/hero-calls.jpg" alt="Мультяшные друзья разговаривают по видеосвязи" /></div>
       </section>
 
-      <section className="landingFeature landingFeatureNearby" id="nearby">
-        <div className="landingFeatureCopy">
+      <section className="landingFeature landingFeatureNearby" id="nearby" data-reveal>
+        <div className="landingFeatureCopy landingRevealCopy">
           <span className="landingIndex">02 — Геовстречалка</span>
           <h2>Вы рядом.<br />Пора увидеться.</h2>
           <p>Карта показывает друзей неподалёку и помогает встретиться. Последнее место не теряется, а доступ к нему всегда контролируешь ты.</p>
         </div>
-        <img src="/landing/hero-nearby.jpg" alt="Двое друзей встречаются у общей точки на карте" />
+        <div className="landingArt landingRevealArt"><img src="/landing/hero-nearby.jpg" alt="Двое друзей встречаются у общей точки на карте" /></div>
       </section>
 
-      <section className="landingPrivacy" id="privacy">
+      <section className="landingPrivacy" id="privacy" data-reveal>
         <p>Не карта людей.<br /><b>Карта твоих людей.</b></p>
         <div><span>Только друзья</span><span>Выборочная видимость</span><span>Можно выключить в любой момент</span></div>
       </section>
 
-      <section className="landingDownload" id="download">
+      <section className="landingDownload" id="download" data-reveal>
         <div><span className="landingEyebrow">Кто там?</span><h2>Давай узнаем.</h2></div>
         <StoreLinks />
         <a className="landingDownloadWeb" href="/web">Открыть веб‑версию</a>
