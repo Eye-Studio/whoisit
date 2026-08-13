@@ -6,9 +6,9 @@
 .landingAtmosphere { position:absolute; inset:0; z-index:-1; overflow:hidden; pointer-events:none; }
 .landingOrbLayer { position:absolute; inset:-5% 0; }
 .landingOrbLayer i { position:absolute; left:var(--x); top:var(--y); width:var(--size); aspect-ratio:1; border-radius:50%; background:#fff; }
-.landingOrbLayerBack { opacity:.07; transform:translate3d(0,calc(var(--landing-scroll) * -.018px),0); }
-.landingOrbLayerMid { opacity:.09; transform:translate3d(0,calc(var(--landing-scroll) * -.038px),0); }
-.landingOrbLayerFront { opacity:.055; filter:blur(1.5px); transform:translate3d(0,calc(var(--landing-scroll) * -.065px),0); }
+.landingOrbLayerBack { opacity:.105; transform:translate3d(0,calc(var(--landing-scroll) * -.018px),0); }
+.landingOrbLayerMid { opacity:.12; transform:translate3d(0,calc(var(--landing-scroll) * -.042px),0); }
+.landingOrbLayerFront { opacity:.075; filter:blur(1.5px); transform:translate3d(0,calc(var(--landing-scroll) * -.075px),0); }
 .landingHeader { position:relative; z-index:4; width:min(100% - 64px,1400px); height:92px; margin:0 auto; display:flex; align-items:center; gap:36px; }
 .landingBrand img { display:block; width:126px; height:auto; }
 .landingHeader nav { display:flex; gap:30px; margin-left:auto; }
@@ -25,9 +25,8 @@
 .landingArt { position:relative; overflow:hidden; background:#080a0b; }
 .landingArt::before,.landingArt::after { content:""; position:absolute; z-index:2; pointer-events:none; }
 .landingArt img { display:block; width:100%; height:100%; object-fit:cover; }
-.landingHeroArt { position:absolute; inset:0; z-index:0; height:690px; }
-.landingHeroArt::before { inset:0 auto 0 0; width:26%; background:linear-gradient(90deg,#080a0b 0,rgba(8,10,11,.96) 18%,transparent 100%); }
-.landingHeroArt::after { inset:auto 0 0 0; height:13%; background:linear-gradient(0deg,#080a0b,transparent); }
+.landingHeroArt { position:absolute; inset:0; z-index:0; height:690px; -webkit-mask-image:radial-gradient(ellipse 76% 84% at 68% 48%,#000 65%,rgba(0,0,0,.92) 76%,transparent 100%); mask-image:radial-gradient(ellipse 76% 84% at 68% 48%,#000 65%,rgba(0,0,0,.92) 76%,transparent 100%); }
+.landingHeroArt::before,.landingHeroArt::after { display:none; }
 .landingStores { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
 .landingStore { width:164px; height:55px; display:flex; align-items:center; justify-content:center; flex:none; transition:transform .2s ease,filter .2s ease; }
 .landingStore:hover { transform:translateY(-2px); filter:brightness(1.12); }
@@ -41,13 +40,12 @@
 .landingFeature h2,.landingDownload h2 { margin:0 0 25px; font-size:clamp(48px,5.2vw,78px); line-height:.94; letter-spacing:-.06em; font-weight:730; }
 .landingFeatureCopy p { max-width:480px; color:#aeb2b4; font-size:18px; line-height:1.55; }
 .landingFeatureCopy>a { display:inline-flex; gap:9px; margin-top:12px; color:#f4f2ec; font-size:14px; font-weight:700; transition:color .2s ease,transform .2s ease; }
-.landingFeature>.landingArt { width:calc(100% + 50px); height:580px; margin-left:-50px; }
-.landingFeature>.landingArt::before { inset:0 auto 0 0; width:28%; background:linear-gradient(90deg,#080a0b 0,rgba(8,10,11,.95) 24%,transparent 100%); }
-.landingFeature>.landingArt::after { inset:auto 0 0 0; height:18%; background:linear-gradient(0deg,#080a0b,transparent); }
+.landingFeature>.landingArt { width:calc(100% + 50px); height:580px; margin-left:-50px; -webkit-mask-image:radial-gradient(ellipse 72% 76% at 57% 48%,#000 58%,rgba(0,0,0,.9) 72%,transparent 100%); mask-image:radial-gradient(ellipse 72% 76% at 57% 48%,#000 58%,rgba(0,0,0,.9) 72%,transparent 100%); }
+.landingFeature>.landingArt::before,.landingFeature>.landingArt::after { display:none; }
 .landingFeatureNearby { grid-template-columns:1.2fr .8fr; }
 .landingFeatureNearby .landingFeatureCopy { grid-column:2; grid-row:1; padding:55px 0 55px 48px; }
-.landingFeatureNearby>.landingArt { grid-column:1; grid-row:1; width:100%; margin:0; overflow:visible; }
-.landingFeatureNearby>.landingArt img { object-fit:contain; object-position:center; mix-blend-mode:screen; -webkit-mask-image:radial-gradient(ellipse 70% 66% at 49% 50%,#000 43%,rgba(0,0,0,.92) 59%,transparent 100%); mask-image:radial-gradient(ellipse 70% 66% at 49% 50%,#000 43%,rgba(0,0,0,.92) 59%,transparent 100%); }
+.landingFeatureNearby>.landingArt { grid-column:1; grid-row:1; width:100%; margin:0; overflow:visible; -webkit-mask-image:radial-gradient(ellipse 68% 68% at 49% 50%,#000 49%,rgba(0,0,0,.9) 66%,transparent 100%); mask-image:radial-gradient(ellipse 68% 68% at 49% 50%,#000 49%,rgba(0,0,0,.9) 66%,transparent 100%); }
+.landingFeatureNearby>.landingArt img { object-fit:contain; object-position:center; mix-blend-mode:screen; -webkit-mask-image:none; mask-image:none; }
 .landingFeatureNearby>.landingArt::before { inset:0; width:auto; background:linear-gradient(180deg,#080a0b 0,transparent 15%,transparent 78%,#080a0b 100%); }
 .landingPrivacy { width:min(100% - 64px,1272px); margin:120px auto; padding:70px 0; border-top:1px solid #2c3032; border-bottom:1px solid #2c3032; display:grid; grid-template-columns:1fr 1fr; gap:60px; align-items:end; }
 .landingPrivacy p { margin:0; color:#7f8588; font-size:clamp(36px,4.5vw,66px); line-height:1; letter-spacing:-.055em; }
