@@ -14,6 +14,7 @@ import VideocamOffRoundedIcon from '@mui/icons-material/VideocamOffRounded';
 import VolumeUpRoundedIcon from '@mui/icons-material/VolumeUpRounded';
 import VolumeOffRoundedIcon from '@mui/icons-material/VolumeOffRounded';
 import { LegalPage, LegalPageKind } from './LegalPages';
+import { LandingPage } from './LandingPage';
 
 import LogoSvg from './logo.svg?react';
 import { MediaContext } from './context/Media.provider';
@@ -181,6 +182,7 @@ function getLocalPipSize(el: HTMLDivElement | null) {
 
 export default function App() {
   const path = window.location.pathname;
+  if (path === '/') return <LandingPage />;
   if (path === '/admin') return <AdminPage />;
   const legalPages: Record<string, LegalPageKind> = {
     '/privacy': 'privacy', '/terms': 'terms', '/support': 'support', '/account-deletion': 'account-deletion',

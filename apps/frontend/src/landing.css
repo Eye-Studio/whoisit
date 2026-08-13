@@ -1,0 +1,46 @@
+.landingBody { overflow: auto; overscroll-behavior: auto; background: #080a0b; }
+.landingBody #root { position: static; min-height: 100%; height: auto; }
+.landingPage { min-height: 100vh; overflow: hidden; color: #f4f2ec; background: #080a0b; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+.landingPage a { color: inherit; }
+.landingHeader { position: relative; z-index: 4; max-width: 1400px; height: 92px; margin: 0 auto; padding: 0 48px; display: flex; align-items: center; gap: 36px; }
+.landingBrand img { display: block; width: 126px; height: auto; }
+.landingHeader nav { display: flex; gap: 30px; margin-left: auto; }
+.landingHeader nav a { color: #9ea2a4; font-size: 14px; font-weight: 600; transition: color .2s ease; }
+.landingHeader nav a:hover { color: #fff; }
+.landingWebLink { display: flex; align-items: center; gap: 9px; padding: 12px 16px; border: 1px solid #34383a; border-radius: 14px; font-size: 13px; font-weight: 700; }
+.landingWebLink span { color: #919698; }
+.landingHero { position: relative; max-width: 1500px; min-height: 690px; margin: 0 auto; display: flex; align-items: center; }
+.landingHeroCopy { position: relative; z-index: 2; width: 48%; padding: 30px 0 70px 72px; }
+.landingEyebrow,.landingIndex { display: block; margin-bottom: 22px; color: #8f9497; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.landingHero h1 { margin: 0 0 28px; font-size: clamp(58px, 6.3vw, 92px); line-height: .91; letter-spacing: -.068em; font-weight: 750; }
+.landingHeroCopy>p { max-width: 510px; margin: 0 0 30px; color: #b9bcbd; font-size: 19px; line-height: 1.5; }
+.landingHeroArt { position: absolute; inset: 0; z-index: 0; width: 100%; height: 690px; object-fit: cover; object-position: center; }
+.landingStores { display: flex; flex-wrap: wrap; gap: 10px; }
+.landingStore { width: 162px; height: 54px; display: block; transition: transform .2s ease, filter .2s ease; }
+.landingStore:hover { transform: translateY(-2px); filter: brightness(1.12); }
+.landingStore img { display:block; width:100%; height:100%; object-fit:contain; }
+.landingInlineWeb { display: inline-flex; gap: 8px; margin-top: 18px; color: #aeb2b4 !important; font-size: 13px; font-weight: 650; }
+.landingFeature { max-width: 1320px; min-height: 640px; margin: 70px auto; display: grid; grid-template-columns: .8fr 1.2fr; align-items: center; border-top: 1px solid #272b2d; }
+.landingFeatureCopy { padding: 55px 45px 55px 24px; position: relative; z-index: 2; }
+.landingFeature h2,.landingDownload h2 { margin: 0 0 25px; font-size: clamp(48px, 5.2vw, 78px); line-height: .94; letter-spacing: -.06em; font-weight: 730; }
+.landingFeatureCopy p { max-width: 480px; color: #aeb2b4; font-size: 18px; line-height: 1.55; }
+.landingFeatureCopy>a { display: inline-flex; gap: 9px; margin-top: 12px; color: #f4f2ec; font-size: 14px; font-weight: 700; }
+.landingFeature>img { width: 100%; height: 580px; object-fit: cover; mask-image: linear-gradient(90deg, transparent 0, #000 15%, #000 100%); }
+.landingFeatureNearby { grid-template-columns: 1.2fr .8fr; }
+.landingFeatureNearby .landingFeatureCopy { grid-column: 2; grid-row: 1; padding-left: 48px; }
+.landingFeatureNearby>img { grid-column: 1; grid-row: 1; mask-image: linear-gradient(270deg, transparent 0, #000 15%, #000 100%); }
+.landingPrivacy { max-width: 1272px; margin: 120px auto; padding: 70px 0; border-top: 1px solid #2c3032; border-bottom: 1px solid #2c3032; display: grid; grid-template-columns: 1fr 1fr; gap: 60px; align-items: end; }
+.landingPrivacy p { margin: 0; color: #7f8588; font-size: clamp(36px, 4.5vw, 66px); line-height: 1; letter-spacing: -.055em; }
+.landingPrivacy p b { color: #f4f2ec; font-weight: 720; }
+.landingPrivacy div { display: grid; gap: 18px; color: #afb3b5; font-size: 15px; }
+.landingPrivacy div span { padding-bottom: 18px; border-bottom: 1px solid #24282a; }
+.landingDownload { max-width: 1272px; margin: 0 auto 100px; padding: 72px; border-radius: 34px; background: #eff0ed; color: #0b0d0e; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 30px; }
+.landingDownload .landingEyebrow { color: #656a6c; }
+.landingDownload h2 { margin: 0; }
+.landingDownloadWeb { grid-column: 2; text-align: center; color: #3d4244 !important; font-size: 13px; font-weight: 700; text-decoration: underline !important; text-underline-offset: 4px; }
+.landingFooter { max-width: 1272px; min-height: 150px; margin: 0 auto; padding: 30px 0 50px; border-top: 1px solid #292d2f; display: grid; grid-template-columns: auto 1fr auto; gap: 40px; align-items: center; color: #7d8386; }
+.landingFooter>img { width: 110px; opacity: .78; }
+.landingFooter div { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; font-size: 12px; }
+.landingFooter small { font-size: 11px; }
+@media (max-width: 900px) { .landingHeader { padding: 0 24px; }.landingHeader nav { display:none; }.landingHero { min-height:830px; align-items:flex-start; }.landingHeroCopy { width:100%; padding:60px 24px 0; }.landingHeroArt { top:auto; bottom:0; height:520px; object-position:center bottom; mask-image:linear-gradient(180deg,transparent 0,#000 18%,#000 100%); }.landingFeature,.landingFeatureNearby { margin: 50px 24px; grid-template-columns: 1fr; }.landingFeatureCopy,.landingFeatureNearby .landingFeatureCopy { grid-column: 1; grid-row: 1; padding: 48px 0 10px; }.landingFeature>img,.landingFeatureNearby>img { grid-column:1; grid-row:2; height:440px; mask-image:linear-gradient(180deg,transparent 0,#000 14%,#000 100%); }.landingPrivacy { margin:80px 24px; grid-template-columns:1fr; }.landingDownload { margin:0 24px 70px; padding:44px 30px; grid-template-columns:1fr; }.landingDownloadWeb { grid-column:1; text-align:left; }.landingFooter { margin:0 24px; grid-template-columns:1fr; }.landingFooter div { justify-content:flex-start; } }
+@media (max-width: 560px) { .landingHeader { height:74px; }.landingBrand img { width:105px; }.landingWebLink { padding:10px 12px; font-size:11px; }.landingHero { min-height:790px; }.landingHero h1 { font-size:54px; }.landingHeroCopy>p { font-size:16px; }.landingHeroArt { height:390px; object-position:62% bottom; }.landingStores { display:grid; grid-template-columns:1fr 1fr; }.landingStore { width:100%; height:auto; aspect-ratio:2.99/1; }.landingFeature h2,.landingDownload h2 { font-size:46px; }.landingFeatureCopy p { font-size:16px; }.landingFeature>img,.landingFeatureNearby>img { height:300px; }.landingDownload { border-radius:24px; }.landingDownload .landingStores { grid-template-columns:1fr; } }
