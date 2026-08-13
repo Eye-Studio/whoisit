@@ -257,7 +257,10 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.directDeliveryTimers.delete(callId);
     const call = this.directCalls.get(callId);
     if (!call) return;
-    const sockets = this.socketsByUserId.get(call.calleeUserId) || new Set<string>();
+    const sockets = new Set(
+      [...(this.socketsByUserId.get(call.calleeUserId) || [])]
+        .filter((socketId) => this.io.sockets.sockets.has(socketId)),
+    );
     if (sockets.size) {
       const caller = await this.getPublicUser(call.callerUserId);
       for (const socketId of sockets) {
@@ -343,6 +346,18 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
         continue;
       }
 
+      if (call.callerSocketId !== socketId) {
+        const otherConnectedCalleeSocket = [...(this.socketsByUserId.get(call.calleeUserId) || [])]
+          .some((candidate) => candidate !== socketId && this.io.sockets.sockets.has(candidate));
+        if (otherConnectedCalleeSocket) {
+          this.logger.log(`Preserved ringing direct call ${callId}; callee still has a connected socket`);
+          continue;
+        }
+      }
+
+      this.logger.log(
+        `Cancelling ringing direct call ${callId} during socket cleanup socket=${socketId} role=${call.callerSocketId === socketId ? 'caller' : 'callee'}`,
+      );
       this.directCalls.delete(callId);
       this.broadcastPresenceForCall(call);
       this.clearDirectDeliveryTimer(callId);
@@ -462,7 +477,10 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       return;
     }
 
-    const calleeSockets = this.socketsByUserId.get(friendId) || new Set<string>();
+    const calleeSockets = new Set(
+      [...(this.socketsByUserId.get(friendId) || [])]
+        .filter((socketId) => this.io.sockets.sockets.has(socketId)),
+    );
     const voipTokenCount = await this.prisma.iosVoipPushToken.count({ where: { userId: friendId } });
     const androidTokenCount = await this.fcmService.countTokens(friendId);
     this.logger.log(

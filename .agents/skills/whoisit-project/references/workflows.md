@@ -43,6 +43,10 @@ xcodebuild -project whoisit.xcodeproj -scheme whoisit -sdk iphonesimulator -conf
 
 Adjust destination/scheme to the project output. CallKit, PushKit, APNs entitlements, background execution, microphone/camera permissions, and real-device behavior cannot be fully proven by a simulator build.
 
+For Yandex MapKit, verify the key is present in the signed app's expanded `Info.plist`, call `onStart`/`onStop` with the application lifecycle, and capture a physical-device console when tiles are blank. `Forbidden: Invalid api key` is an authorization failure, not a rendering problem. For development-signed iOS builds, allow the full `application-identifier` entitlement (`TEAMID.bundle.id`) in the Yandex key restrictions as well as the bundle ID used by release builds. Keep the actual key only in ignored configuration.
+
+For PiP changes, install a signed build on two physical iPhones and test foreground local-only PiP, background composite PiP, return to foreground, camera/self-preview hiding, remote hangup while backgrounded, and minimizing the app after a completed call. A successful simulator build does not prove system PiP lifecycle behavior.
+
 ## Cross-platform change checklist
 
 1. Update backend contract first when required.
@@ -64,6 +68,7 @@ For native release/store work, also follow [store-review.md](store-review.md) an
 
 ## Known failure modes
 
+- The current production workflow stops the single backend container before migration. Any backend/web push therefore interrupts Socket.IO signaling; do not describe it as zero-downtime or trigger it during active calls until the deployment is changed to a draining/blue-green design. Android and iOS repository pushes do not run this workflow.
 - Duplicate system and custom incoming-call UI in foreground.
 - Incoming call remains visible after caller cancels before connection.
 - Late `peer:ended` or cancellation tears down a subsequent call.

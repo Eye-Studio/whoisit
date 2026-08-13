@@ -40,6 +40,24 @@ The in-app account deletion remains the primary immediate path. The external del
 - Successful review login lazily creates/recreates two synthetic users, accepts current Terms for them, and makes them mutual friends. Never hardcode credentials in clients or tracked docs.
 - GitHub Secrets hold production values. Local recoverable copies are in macOS Keychain services `whoisit-store-review-a` and `whoisit-store-review-b`.
 - Put account A in the store credential fields and account B plus two-device steps in Review Notes. Keep both usable without OTP, CAPTCHA, VPN, personal Telegram, or manual approval.
+- The current iOS and Android signed-in entry screens visibly expose “Вход для проверки магазина” to every signed-out user; it is not reviewer-detected or reviewer-only UI. Only possession of the server-side credentials restricts use. Reassess this UX before submission, but never replace it with an undiscoverable gesture unless Review Notes give exact, reliable steps.
+
+## Release decision rule
+
+`Code complete`, `build succeeds`, `artifact uploaded`, `approved`, and `safe to roll out` are different states. Never collapse them into “ready”.
+
+A native submission is allowed only when all applicable items below are verified with current evidence:
+
+- the exact version/build is signed, archived/bundled, installable from TestFlight or a Play testing track, and has not already been uploaded under the same build identifier;
+- the full two-physical-device call matrix passes against production, including foreground, background, terminated/locked state, cancellation before answer, decline, missed call, hangup, reconnect, audio routes, camera/microphone permissions, and stale/duplicate events;
+- APNs alert, PushKit/CallKit, FCM, TURN, deep links, OAuth/Sign in with Apple, phone login where applicable, and both review accounts work without owner intervention;
+- friend request/accept/reject/cancel, notification cancellation, remove friend, report, block/unblock, account deletion, support intake, and web-admin moderation work end to end;
+- public privacy, terms, support, and deletion pages contain the intended documents rather than a generic SPA fallback;
+- store metadata, screenshots, support contacts, age/content rating, privacy/data-safety answers, export compliance, UGC/moderation declarations, full-screen/foreground-service declarations, and reviewer notes are complete and match shipped behavior;
+- current Apple and Google rules have been re-checked for the submission date, including current target SDK and testing-access requirements;
+- production backend is backward-compatible with the submitted clients, migrations are safe, required secrets are present, monitoring/support coverage exists, and a rollback path is understood.
+
+Any item that is unknown, only simulator/emulator-tested, dependent on unentered console data, or waiting for manual verification is a hard blocker. Do not upload or submit while blockers remain. After store approval, require a separate explicit owner decision before staged or production rollout, then monitor authentication, sessions, crashes, push delivery, and call success.
 
 ## Privacy declarations
 

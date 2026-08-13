@@ -38,6 +38,14 @@ Treat Whoisit as one product split across three Git repositories. Resolve paths 
 - Re-read diffs for secrets and accidental generated artifacts.
 - Report repositories changed, checks run, and plausible regressions. Commit and push only when explicitly requested.
 
+## Gate native store releases
+
+- Never describe, upload, submit, stage for production, or roll out an iOS/Android build as store-ready merely because the code compiles or the implementation is complete.
+- Treat a native release as ready only after every applicable gate in [references/store-review.md](references/store-review.md) is evidenced as complete: signed release artifact, store validation, physical-device matrix, production push/calling, reviewer identities, legal URLs, privacy declarations, moderation operations, listing assets, console questionnaires/declarations, and current policy verification.
+- Classify every release item as `verified`, `blocked`, or `not verified`; an unchecked or unknown item is a blocker, not an implicit pass.
+- Do not upload or submit to App Store Connect or Google Play Console until no hard blockers remain and the owner explicitly requests the external action. Uploading a build, submitting it for review, and starting a staged/production rollout are separate actions requiring explicit authorization.
+- After approval, do not start public rollout until production backend compatibility, migrations, APNs/FCM/TURN, support/admin moderation, and rollback/monitoring are confirmed for the submitted binary.
+
 ## Communicate with the owner
 
 - Reply in Russian, directly and informally.
