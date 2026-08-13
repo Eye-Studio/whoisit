@@ -187,10 +187,11 @@ export default function App() {
   const legalPages: Record<string, LegalPageKind> = {
     '/privacy': 'privacy', '/terms': 'terms', '/support': 'support', '/account-deletion': 'account-deletion',
   };
-  return legalPages[path] ? <LegalPage kind={legalPages[path]} /> : <MainApp />;
+  if (legalPages[path]) return <LegalPage kind={legalPages[path]} />;
+  return <MainApp rouletteEnabled={path === '/roulette'} />;
 }
 
-function MainApp() {
+function MainApp({ rouletteEnabled }: { rouletteEnabled: boolean }) {
   const mediaContext = useContext(MediaContext);
 
   const [status, setStatus] = useState<'idle' | 'waiting' | 'in_call'>('idle');
@@ -209,11 +210,12 @@ function MainApp() {
     peerIdRef.current = peerId;
   }, [peerId]);
 
-  const autoMatchRef = useRef(true);
+  const autoMatchRef = useRef(rouletteEnabled);
   const joiningRef = useRef(false);
   const reconnectAndJoinRef = useRef(false);
 
   async function safeJoin() {
+    if (!rouletteEnabled) return;
     if (!socketRef.current) return;
     if (joiningRef.current) return;
     joiningRef.current = true;
@@ -429,7 +431,7 @@ function MainApp() {
       setSocketReady(true);
       // console.log('[socket] connected', s.id);
 
-      if (reconnectAndJoinRef.current) {
+      if (rouletteEnabled && reconnectAndJoinRef.current) {
         reconnectAndJoinRef.current = false;
         autoMatchRef.current = true;
         void safeJoin();
@@ -450,7 +452,7 @@ function MainApp() {
     s.on('match:found', (data: MatchFound) => void handleMatch(data));
     s.on('signal', (data: { from: string; payload: SignalPayload }) => void handleSignal(data.from, data.payload));
     s.on('peer:ended', () => {
-      if (autoMatchRef.current) {
+      if (rouletteEnabled && autoMatchRef.current) {
         cleanupPeer('waiting');
         safeJoin();
       } else {
@@ -1635,13 +1637,13 @@ function MainApp() {
           🎲
         </button> */}
 
-        {status === 'idle' && !outgoingCallId && callMode === 'roulette' && (
+        {rouletteEnabled && status === 'idle' && !outgoingCallId && callMode === 'roulette' && (
           <Fab sx={actionFabSx} onClick={() => safeJoin()}>
             <PlayArrowRoundedIcon />
           </Fab>
         )}
         
-        {status !== 'idle' && callMode === 'roulette' && (
+        {rouletteEnabled && status !== 'idle' && callMode === 'roulette' && (
           <Fab sx={actionFabSx} onClick={stopCurrentCall}>
             <StopRoundedIcon />
           </Fab>
@@ -1653,7 +1655,7 @@ function MainApp() {
           </Fab>
         )}
 
-        {mediaContext?.started && status === 'in_call' && callMode === 'roulette' && (
+        {rouletteEnabled && mediaContext?.started && status === 'in_call' && callMode === 'roulette' && (
           <Fab sx={actionFabSx} onClick={next} title="Next">
             <SkipNextRoundedIcon />
           </Fab>

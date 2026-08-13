@@ -1,8 +1,8 @@
 {
-  "name": "Кто Там — чат-рулетка",
+  "name": "Кто Там — видеозвонки и встречи рядом",
   "short_name": "Кто Там",
-  "description": "Чат-рулетка: видеозвонки и быстрый поиск собеседника.",
-  "start_url": "/?source=pwa",
+  "description": "Видеозвонки, друзья и встречи рядом.",
+  "start_url": "/web?source=pwa",
   "scope": "/",
   "display": "standalone",
   "background_color": "#0D0F12",
