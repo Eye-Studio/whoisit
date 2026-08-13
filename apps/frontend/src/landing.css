@@ -75,7 +75,7 @@
   .landingFeature,.landingFeatureNearby { width:calc(100% - 48px); margin:54px 24px; grid-template-columns:1fr; }
   .landingFeatureCopy,.landingFeatureNearby .landingFeatureCopy { grid-column:1; grid-row:1; padding:48px 0 16px; }
   .landingFeature>.landingArt,.landingFeatureNearby>.landingArt { grid-column:1; grid-row:2; width:calc(100% + 48px); height:440px; margin:0 -24px; }
-  .landingFeatureNearby>.landingArt img { object-fit:cover; object-position:center; -webkit-mask-image:none; mask-image:none; }
+  .landingFeatureNearby>.landingArt img { object-fit:contain; object-position:center; -webkit-mask-image:none; mask-image:none; }
   .landingPrivacy { width:calc(100% - 48px); margin:82px 24px; grid-template-columns:1fr; padding:54px 0; }
   .landingDownload { width:calc(100% - 48px); margin:0 24px 70px; padding:44px 30px; grid-template-columns:1fr; }
   .landingDownloadWeb { grid-column:1; text-align:left; }
