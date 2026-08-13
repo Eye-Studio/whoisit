@@ -43,7 +43,7 @@
 .landingFeatureNearby { grid-template-columns:1.2fr .8fr; }
 .landingFeatureNearby .landingFeatureCopy { grid-column:2; grid-row:1; padding:55px 0 55px 48px; }
 .landingFeatureNearby>.landingArt { grid-column:1; grid-row:1; width:100%; margin:0; overflow:hidden; }
-.landingFeatureNearby>.landingArt img { object-fit:contain; object-position:center; mix-blend-mode:screen; -webkit-mask-image:none; mask-image:none; }
+.landingFeatureNearby>.landingArt img { object-fit:contain; object-position:center; -webkit-mask-image:none; mask-image:none; }
 .landingPrivacy { width:min(100% - 64px,1272px); margin:120px auto; padding:70px 0; border-top:1px solid #2c3032; border-bottom:1px solid #2c3032; display:grid; grid-template-columns:1fr 1fr; gap:60px; align-items:end; }
 .landingPrivacy p { margin:0; color:#7f8588; font-size:clamp(36px,4.5vw,66px); line-height:1; letter-spacing:-.055em; }
 .landingPrivacy p b { color:#f4f2ec; font-weight:720; }
