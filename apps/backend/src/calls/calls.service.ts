@@ -63,7 +63,7 @@ export class CallsService {
 
   async markUnavailable(callId: string, callerId: string, calleeId: string) {
     await this.startDirectCall(callId, callerId, calleeId);
-    await this.finishPair(callId, callerId, calleeId, 'OUTGOING_UNANSWERED', 'INCOMING_MISSED');
+    await this.finishPair(callId, callerId, calleeId, 'OUTGOING_OFFLINE', 'INCOMING_MISSED');
   }
 
   async listForUser(userId: string, limit = 50) {

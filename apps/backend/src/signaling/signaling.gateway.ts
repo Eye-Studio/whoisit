@@ -190,7 +190,13 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
   private isUserForeground(userId: string) {
     return [...(this.socketsByUserId.get(userId) || [])]
-      .some((socketId) => this.foregroundSockets.has(socketId));
+      .some((socketId) => this.io.sockets.sockets.has(socketId) && this.foregroundSockets.has(socketId));
+  }
+
+  private emitToConnectedUser(userId: string, event: string, payload: unknown) {
+    for (const socketId of this.socketsByUserId.get(userId) || []) {
+      if (this.io.sockets.sockets.has(socketId)) this.io.to(socketId).emit(event, payload);
+    }
   }
 
   private broadcastPresence(userId: string) {
@@ -289,7 +295,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       create: { watcherId: call.callerUserId, subjectId: call.calleeUserId, callId: call.id, reason: 'OFFLINE' },
       update: { callId: call.id, reason: 'OFFLINE', createdAt: new Date() },
     });
-    this.io.to(call.callerSocketId).emit('direct:unavailable', { reason: 'offline', callId: call.id });
+    this.emitToConnectedUser(call.callerUserId, 'direct:unavailable', { reason: 'offline', callId: call.id });
     this.logger.log(`direct:delivery failed after 3 attempts callId=${call.id}`);
   }
 
@@ -353,6 +359,15 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
           this.logger.log(`Preserved ringing direct call ${callId}; callee still has a connected socket`);
           continue;
         }
+
+        // A suspended mobile client can lose Socket.IO immediately before or
+        // while PushKit/FCM wakes it. Do not classify that transport loss as a
+        // completed unanswered call. Keep the call alive for the same three
+        // delivery attempts used when the callee was offline from the start.
+        call.deliveryAttempt = 0;
+        this.scheduleDirectDeliveryCheck(callId);
+        this.logger.log(`Preserved ringing direct call ${callId}; callee disconnected, delivery retries armed`);
+        continue;
       }
 
       this.logger.log(
@@ -663,6 +678,13 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   async handleDisconnect(socket: Socket) {
     console.log('[ws] disconnected', socket.id);
     if (this.disconnectCleanupTimers.has(socket.id)) return;
+    for (const [callId, call] of this.directCalls) {
+      if (call.callerSocketId !== socket.id && this.socketsByUserId.get(call.calleeUserId)?.has(socket.id)) {
+        call.deliveryAttempt = 0;
+        this.scheduleDirectDeliveryCheck(callId);
+        this.logger.log(`direct:delivery armed after callee socket disconnect callId=${callId}`);
+      }
+    }
     const timer = setTimeout(() => {
       this.disconnectCleanupTimers.delete(socket.id);
       void this.finalizeDisconnectedSocket(socket.id).catch((error) => {
