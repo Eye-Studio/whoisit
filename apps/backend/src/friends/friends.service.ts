@@ -149,6 +149,14 @@ export class FriendsService {
     return { enabled };
   }
 
+  async setLocationPrecision(userId: string, enabled: boolean) {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { locationPrecisionEnabled: enabled },
+    });
+    return { enabled };
+  }
+
   async setLocationVisibility(userId: string, visibilityValue: string, friendIdsValue: string[]) {
     const visibility = visibilityValue === 'SELECTED' ? 'SELECTED' : visibilityValue === 'ALL_FRIENDS' ? 'ALL_FRIENDS' : null;
     if (!visibility) throw new BadRequestException('Invalid location visibility');

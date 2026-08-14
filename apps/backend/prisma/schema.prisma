@@ -39,6 +39,7 @@ model User {
   onlineWatchesCreated UserOnlineWatch[] @relation("OnlineWatchWatcher")
   onlineWatchesReceived UserOnlineWatch[] @relation("OnlineWatchSubject")
   locationSharingEnabled Boolean           @default(false)
+  locationPrecisionEnabled Boolean         @default(false)
   locationVisibility     LocationVisibility @default(ALL_FRIENDS)
   location              UserLocation?
   locationRecipients    LocationShareRecipient[] @relation("LocationOwner")

@@ -33,6 +33,11 @@ export class FriendsController {
     return this.friendsService.setLocationSharing(await this.requireUserId(req), enabled === true);
   }
 
+  @Patch('friends/location-precision')
+  async setLocationPrecision(@Body('enabled') enabled: boolean, @Req() req: Request) {
+    return this.friendsService.setLocationPrecision(await this.requireUserId(req), enabled === true);
+  }
+
   @Patch('friends/location-visibility')
   async setLocationVisibility(
     @Body('visibility') visibility: string,
