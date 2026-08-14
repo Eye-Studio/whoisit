@@ -6,6 +6,7 @@ import * as https from 'https';
 import { resolve } from 'path';
 import { isIP } from 'net';
 import * as geoip from 'geoip-lite';
+const sharp = require('sharp') as typeof import('sharp').default;
 import { PrismaService } from '../prisma/prisma.service';
 import { OAuthProfile, ProviderName, PROVIDERS } from './auth.providers';
 
@@ -91,12 +92,8 @@ export class AuthService {
 
   async updateAvatar(userId: string, file?: { buffer?: Buffer; mimetype?: string; size?: number }) {
     if (!file?.buffer || !file.mimetype) throw new BadRequestException('Avatar image is missing');
-    const extension = ({
-      'image/jpeg': 'jpg',
-      'image/png': 'png',
-      'image/webp': 'webp',
-    } as Record<string, string>)[file.mimetype];
-    if (!extension) throw new BadRequestException('Unsupported avatar format');
+    const supported = ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype);
+    if (!supported) throw new BadRequestException('Unsupported avatar format');
     if (!file.size || file.size > 5 * 1024 * 1024) throw new BadRequestException('Avatar is too large');
     if (!this.matchesImageSignature(file.buffer, file.mimetype)) {
       throw new BadRequestException('Invalid avatar image');
@@ -107,8 +104,14 @@ export class AuthService {
 
     const avatarDirectory = resolve(process.env.PUBLIC_UPLOAD_DIR || resolve(process.cwd(), '../../pub'), 'avatars');
     await mkdir(avatarDirectory, { recursive: true });
-    const filename = `${userId}-${crypto.randomUUID()}.${extension}`;
-    await writeFile(resolve(avatarDirectory, filename), file.buffer, { flag: 'wx' });
+    const filename = `${userId}-${crypto.randomUUID()}.webp`;
+    const normalizedAvatar = await sharp(file.buffer)
+      .rotate()
+      .resize(256, 256, { fit: 'cover', position: 'centre', withoutEnlargement: false })
+      .webp({ quality: 84, effort: 4 })
+      .toBuffer()
+      .catch(() => { throw new BadRequestException('Invalid avatar image'); });
+    await writeFile(resolve(avatarDirectory, filename), normalizedAvatar, { flag: 'wx' });
     const publicBase = (process.env.AUTH_CALLBACK_BASE || 'https://whoisit.site').replace(/\/$/, '');
     const avatarUrl = `${publicBase}/pub/avatars/${filename}`;
 
