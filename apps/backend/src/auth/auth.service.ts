@@ -6,7 +6,7 @@ import * as https from 'https';
 import { resolve } from 'path';
 import { isIP } from 'net';
 import * as geoip from 'geoip-lite';
-const sharp = require('sharp') as typeof import('sharp').default;
+import sharp = require('sharp');
 import { PrismaService } from '../prisma/prisma.service';
 import { OAuthProfile, ProviderName, PROVIDERS } from './auth.providers';
 
