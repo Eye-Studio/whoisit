@@ -53,6 +53,7 @@ RUN pnpm -C apps/backend install --prod --frozen-lockfile
 
 # Prisma schema (needed for migrate/seed; and for generate in runtime)
 COPY apps/backend/prisma ./apps/backend/prisma
+COPY apps/backend/scripts ./apps/backend/scripts
 
 # Generate Prisma client/engines in the SAME environment that will run the app
 RUN pnpm -C apps/backend prisma:gen

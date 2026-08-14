@@ -1,10 +1,10 @@
-import { readdir, rename, stat, unlink } from 'node:fs/promises';
-import { extname, resolve } from 'node:path';
-const sharp = require('sharp') as typeof import('sharp').default;
+const { readdir, rename, stat, unlink } = require('node:fs/promises');
+const { extname, resolve } = require('node:path');
+const sharp = require('sharp');
 
 async function main() {
   const avatarDirectory = resolve(process.env.PUBLIC_UPLOAD_DIR || resolve(process.cwd(), '../../pub'), 'avatars');
-  const files = await readdir(avatarDirectory).catch(() => [] as string[]);
+  const files = await readdir(avatarDirectory).catch(() => []);
   let normalized = 0;
 
   for (const filename of files) {

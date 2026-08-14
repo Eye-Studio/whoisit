@@ -8,7 +8,7 @@
     "prisma:gen": "prisma generate",
     "prisma:push": "prisma db push",
     "migrate:deploy": "prisma migrate deploy",
-    "avatars:normalize": "ts-node scripts/normalize-avatars.ts",
+    "avatars:normalize": "node scripts/normalize-avatars.cjs",
     "seed": "prisma db seed"
   },
   "dependencies": {
