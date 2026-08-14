@@ -232,12 +232,9 @@ export class FriendsService {
 
     const close = candidates.filter(({ distance }) => distance <= 1000);
     if (!close.length) return;
-    const newlyActivated: string[] = [];
     for (const friend of close) {
-      if (await this.activateProximityPair(userId, friend.id)) newlyActivated.push(friend.id);
+      await this.activateProximityPair(userId, friend.id);
     }
-    if (!newlyActivated.length) return;
-
     // Mark every mutually-visible close pair in the same gathering at once,
     // otherwise B's next location update would repeat A's three-person alert.
     for (let left = 0; left < close.length; left += 1) {
@@ -279,6 +276,14 @@ export class FriendsService {
         return directFriendIds.has(person.id) && recipientAllows && personAllows;
       });
       if (!others.length) return;
+      const encounterPairs = await Promise.all(others.map((person) => {
+        const [userAId, userBId] = [recipient.id, person.id].sort();
+        return this.prisma.proximityEncounter.findUnique({ where: { userAId_userBId: { userAId, userBId } } });
+      }));
+      const needsDelivery = encounterPairs.some((encounter) => encounter?.active && (
+        encounter.userAId === recipient.id ? !encounter.notifiedUserA : !encounter.notifiedUserB
+      ));
+      if (!needsDelivery) return;
       const names = others.slice(0, 2).map((person) => person.displayName || person.email || person.phoneLast4 || 'Друг');
       const nearest = recipient.id === userId
         ? Math.min(...close.map(({ distance }) => distance))
@@ -287,10 +292,20 @@ export class FriendsService {
         ? `Смотрите, ${names[0]} в ${Math.max(1, Math.round(nearest))} м от вас — встретьтесь!`
         : `${names.join(' и ')} рядом с вами — самое время встретиться!`;
       const focusUserIds = [recipient.id, ...others.map(({ id }) => id)];
-      await Promise.all([
+      const delivery = await Promise.all([
         this.apnsService.notifyFriendsNearby(recipient.id, body, focusUserIds),
         this.fcmService.notifyFriendsNearby(recipient.id, body, focusUserIds),
       ]);
+      if (!delivery.some(Boolean)) return;
+      await Promise.all(others.map((person) => {
+        const [userAId, userBId] = [recipient.id, person.id].sort();
+        return this.prisma.proximityEncounter.updateMany({
+          where: { userAId, userBId, active: true },
+          data: recipient.id === userAId
+            ? { notifiedUserA: true, lastNotifiedAt: new Date() }
+            : { notifiedUserB: true, lastNotifiedAt: new Date() },
+        });
+      }));
     }));
   }
 
@@ -298,9 +313,10 @@ export class FriendsService {
     const [userAId, userBId] = [firstUserId, secondUserId].sort();
     const rows = await this.prisma.$queryRaw<Array<{ userAId: string }>>`
       INSERT INTO "ProximityEncounter" ("userAId", "userBId", "active", "lastNotifiedAt", "updatedAt")
-      VALUES (${userAId}, ${userBId}, true, NOW(), NOW())
+      VALUES (${userAId}, ${userBId}, true, NULL, NOW())
       ON CONFLICT ("userAId", "userBId") DO UPDATE
-        SET "active" = true, "lastNotifiedAt" = NOW(), "updatedAt" = NOW()
+        SET "active" = true, "notifiedUserA" = false, "notifiedUserB" = false,
+            "lastNotifiedAt" = NULL, "updatedAt" = NOW()
         WHERE "ProximityEncounter"."active" = false
       RETURNING "userAId"
     `;

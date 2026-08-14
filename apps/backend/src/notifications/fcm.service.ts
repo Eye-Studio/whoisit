@@ -149,7 +149,7 @@ export class FcmService {
   }
 
   async notifyFriendsNearby(receiverId: string, body: string, focusUserIds: string[]) {
-    await this.notifyUser(receiverId, {
+    return this.notifyUser(receiverId, {
       notification: { title: 'Вы рядом', body },
       data: {
         type: 'friends_nearby',
@@ -168,16 +168,16 @@ export class FcmService {
 
   private async notifyUser(receiverId: string, payload: MessagingPayload & { android?: { priority: 'high' | 'normal' } }) {
     const app = this.getApp();
-    if (!app) return;
+    if (!app) return false;
 
     const tokens = await this.prisma.androidPushToken.findMany({
       where: { userId: receiverId },
       select: { token: true },
     });
-    if (!tokens.length) return;
+    if (!tokens.length) return false;
 
     const messaging = getMessaging(app);
-    await Promise.all(
+    const results = await Promise.all(
       tokens.map(async ({ token }) => {
         try {
           await messaging.send({
@@ -188,16 +188,19 @@ export class FcmService {
               priority: payload.android?.priority || 'high',
             },
           });
+          return true;
         } catch (error) {
           if (this.shouldDeleteToken(error)) {
             await this.prisma.androidPushToken.deleteMany({ where: { token } });
             this.logger.warn(`Removed invalid FCM token ${token.slice(0, 10)}…: ${String(error)}`);
-            return;
+            return false;
           }
           this.logger.warn(`FCM send failed ${token.slice(0, 10)}…: ${String(error)}`);
+          return false;
         }
       }),
     );
+    return results.some(Boolean);
   }
 
   private getApp() {

@@ -239,7 +239,7 @@ export class ApnsService {
   }
 
   async notifyFriendsNearby(receiverId: string, body: string, focusUserIds: string[]) {
-    await this.notifyUser(receiverId, {
+    return this.notifyUser(receiverId, {
       aps: { alert: { title: 'Вы рядом', body }, sound: 'default', 'thread-id': 'friends-nearby' },
       type: 'friends_nearby',
       focusUserIds,
@@ -256,26 +256,29 @@ export class ApnsService {
   }
 
   private async notifyUser(receiverId: string, payload: ApnsPayload) {
-    if (!this.isConfigured()) return;
+    if (!this.isConfigured()) return false;
 
     const tokens = await this.prisma.iosPushToken.findMany({
       where: { userId: receiverId },
       select: { token: true, environment: true },
     });
 
-    await Promise.all(
+    if (!tokens.length) return false;
+    const results = await Promise.all(
       tokens.map(({ token, environment }) =>
-        this.send(token, payload, environment, payload.aps.alert ? 'alert' : 'background').catch(async (error) => {
+        this.send(token, payload, environment, payload.aps.alert ? 'alert' : 'background').then(() => true).catch(async (error) => {
           if (this.shouldDeleteToken(error)) {
             await this.prisma.iosPushToken.deleteMany({ where: { token } });
             this.logger.warn(`Removed invalid APNs token ${token.slice(0, 8)}…: ${String(error)}`);
-            return;
+            return false;
           }
 
           this.logger.warn(`APNs send failed for token ${token.slice(0, 8)}…: ${String(error)}`);
+          return false;
         }),
       ),
     );
+    return results.some(Boolean);
   }
 
   private profileUrl(shareId: string) {

@@ -82,6 +82,8 @@ model ProximityEncounter {
   userAId       String
   userBId       String
   active        Boolean  @default(true)
+  notifiedUserA Boolean  @default(false)
+  notifiedUserB Boolean  @default(false)
   lastNotifiedAt DateTime?
   updatedAt     DateTime @updatedAt
   userA         User @relation("ProximityUserA", fields: [userAId], references: [id], onDelete: Cascade)
