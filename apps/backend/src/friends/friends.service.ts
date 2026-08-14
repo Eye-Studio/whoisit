@@ -183,7 +183,128 @@ export class FriendsService {
       create: { userId, latitude, longitude, accuracy },
       update: { latitude, longitude, accuracy },
     });
+    await this.processProximityEncounters(userId, latitude, longitude);
     return { ok: true };
+  }
+
+  private async processProximityEncounters(userId: string, latitude: number, longitude: number) {
+    const owner = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true, displayName: true, email: true, phoneLast4: true,
+        locationVisibility: true,
+        locationRecipients: { select: { viewerId: true } },
+        friendships: {
+          select: {
+            friend: {
+              select: {
+                id: true, displayName: true, email: true, phoneLast4: true,
+                locationSharingEnabled: true, locationVisibility: true,
+                locationRecipients: { select: { viewerId: true } },
+                location: { select: { latitude: true, longitude: true, updatedAt: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!owner) return;
+
+    const ownerRecipients = new Set(owner.locationRecipients.map(({ viewerId }) => viewerId));
+    const candidates = owner.friendships.flatMap(({ friend }) => {
+      if (!friend.locationSharingEnabled || !friend.location) return [];
+      if (Date.now() - friend.location.updatedAt.getTime() > 2 * 60 * 1000) return [];
+      const ownerAllowsFriend = owner.locationVisibility === 'ALL_FRIENDS' || ownerRecipients.has(friend.id);
+      const friendAllowsOwner = friend.locationVisibility === 'ALL_FRIENDS'
+        || friend.locationRecipients.some(({ viewerId }) => viewerId === userId);
+      if (!ownerAllowsFriend || !friendAllowsOwner) return [];
+      const distance = this.distanceMeters(latitude, longitude, friend.location.latitude, friend.location.longitude);
+      return [{ ...friend, distance }];
+    });
+
+    await Promise.all(candidates.filter(({ distance }) => distance > 3000).map(({ id }) => {
+      const [userAId, userBId] = [userId, id].sort();
+      return this.prisma.proximityEncounter.updateMany({
+        where: { userAId, userBId, active: true },
+        data: { active: false },
+      });
+    }));
+
+    const close = candidates.filter(({ distance }) => distance <= 1000);
+    if (!close.length) return;
+    const newlyActivated: string[] = [];
+    for (const friend of close) {
+      if (await this.activateProximityPair(userId, friend.id)) newlyActivated.push(friend.id);
+    }
+    if (!newlyActivated.length) return;
+
+    // Mark every mutually-visible close pair in the same gathering at once,
+    // otherwise B's next location update would repeat A's three-person alert.
+    for (let left = 0; left < close.length; left += 1) {
+      for (let right = left + 1; right < close.length; right += 1) {
+        const a = close[left];
+        const b = close[right];
+        if (!a.location || !b.location) continue;
+        if (this.distanceMeters(a.location.latitude, a.location.longitude, b.location.latitude, b.location.longitude) > 1000) continue;
+        const areFriends = await this.prisma.friendship.count({ where: { userId: a.id, friendId: b.id } });
+        const aAllows = a.locationVisibility === 'ALL_FRIENDS' || a.locationRecipients.some(({ viewerId }) => viewerId === b.id);
+        const bAllows = b.locationVisibility === 'ALL_FRIENDS' || b.locationRecipients.some(({ viewerId }) => viewerId === a.id);
+        if (areFriends && aAllows && bAllows) await this.activateProximityPair(a.id, b.id);
+      }
+    }
+
+    const group = [
+      {
+        id: owner.id,
+        displayName: owner.displayName,
+        email: owner.email,
+        phoneLast4: owner.phoneLast4,
+        locationVisibility: owner.locationVisibility,
+        locationRecipients: owner.locationRecipients,
+        distance: 0,
+      },
+      ...close,
+    ];
+    await Promise.all(group.map(async (recipient) => {
+      const possibleOthers = group.filter(({ id }) => id !== recipient.id);
+      const directFriendIds = new Set((await this.prisma.friendship.findMany({
+        where: { userId: recipient.id, friendId: { in: possibleOthers.map(({ id }) => id) } },
+        select: { friendId: true },
+      })).map(({ friendId }) => friendId));
+      const recipientSharesWith = new Set(recipient.locationRecipients.map(({ viewerId }) => viewerId));
+      const others = possibleOthers.filter((person) => {
+        const personSharesWith = new Set(person.locationRecipients.map(({ viewerId }) => viewerId));
+        const recipientAllows = recipient.locationVisibility === 'ALL_FRIENDS' || recipientSharesWith.has(person.id);
+        const personAllows = person.locationVisibility === 'ALL_FRIENDS' || personSharesWith.has(recipient.id);
+        return directFriendIds.has(person.id) && recipientAllows && personAllows;
+      });
+      if (!others.length) return;
+      const names = others.slice(0, 2).map((person) => person.displayName || person.email || person.phoneLast4 || 'Друг');
+      const nearest = recipient.id === userId
+        ? Math.min(...close.map(({ distance }) => distance))
+        : recipient.distance;
+      const body = others.length === 1
+        ? `Смотрите, ${names[0]} в ${Math.max(1, Math.round(nearest))} м от вас — встретьтесь!`
+        : `${names.join(' и ')} рядом с вами — самое время встретиться!`;
+      const focusUserIds = [recipient.id, ...others.map(({ id }) => id)];
+      await Promise.all([
+        this.apnsService.notifyFriendsNearby(recipient.id, body, focusUserIds),
+        this.fcmService.notifyFriendsNearby(recipient.id, body, focusUserIds),
+      ]);
+    }));
+  }
+
+  private async activateProximityPair(firstUserId: string, secondUserId: string) {
+    const [userAId, userBId] = [firstUserId, secondUserId].sort();
+    const rows = await this.prisma.$queryRaw<Array<{ userAId: string }>>`
+      INSERT INTO "ProximityEncounter" ("userAId", "userBId", "active", "lastNotifiedAt", "updatedAt")
+      VALUES (${userAId}, ${userBId}, true, NOW(), NOW())
+      ON CONFLICT ("userAId", "userBId") DO UPDATE
+        SET "active" = true, "lastNotifiedAt" = NOW(), "updatedAt" = NOW()
+        WHERE "ProximityEncounter"."active" = false
+      RETURNING "userAId"
+    `;
+    return rows.length > 0;
   }
 
   async listNearbyFriends(userId: string, latitudeValue: number, longitudeValue: number) {

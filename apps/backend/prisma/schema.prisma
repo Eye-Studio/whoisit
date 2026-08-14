@@ -43,6 +43,8 @@ model User {
   location              UserLocation?
   locationRecipients    LocationShareRecipient[] @relation("LocationOwner")
   locationsSharedWithMe LocationShareRecipient[] @relation("LocationViewer")
+  proximityEncountersA ProximityEncounter[] @relation("ProximityUserA")
+  proximityEncountersB ProximityEncounter[] @relation("ProximityUserB")
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   termsAcceptedAt    DateTime?
@@ -74,6 +76,19 @@ model UserLocation {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([updatedAt])
+}
+
+model ProximityEncounter {
+  userAId       String
+  userBId       String
+  active        Boolean  @default(true)
+  lastNotifiedAt DateTime?
+  updatedAt     DateTime @updatedAt
+  userA         User @relation("ProximityUserA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB         User @relation("ProximityUserB", fields: [userBId], references: [id], onDelete: Cascade)
+
+  @@id([userAId, userBId])
+  @@index([active, updatedAt])
 }
 
 model UserOnlineWatch {

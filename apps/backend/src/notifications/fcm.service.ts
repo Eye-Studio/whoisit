@@ -148,6 +148,20 @@ export class FcmService {
     });
   }
 
+  async notifyFriendsNearby(receiverId: string, body: string, focusUserIds: string[]) {
+    await this.notifyUser(receiverId, {
+      notification: { title: 'Вы рядом', body },
+      data: {
+        type: 'friends_nearby',
+        title: 'Вы рядом',
+        body,
+        focusUserIds: JSON.stringify(focusUserIds),
+        url: this.mapUrl(focusUserIds),
+      },
+      android: { priority: 'high' },
+    });
+  }
+
   async countTokens(userId: string) {
     return this.prisma.androidPushToken.count({ where: { userId } });
   }
@@ -222,5 +236,10 @@ export class FcmService {
 
   private profileUrl(shareId: string) {
     return `https://${process.env.PROJECT_WHOISIT_DOMAIN || 'whoisit.site'}/u/${shareId}`;
+  }
+
+  private mapUrl(userIds: string[]) {
+    const focus = encodeURIComponent(userIds.join(','));
+    return `https://${process.env.PROJECT_WHOISIT_DOMAIN || 'whoisit.site'}/map?focus=${focus}`;
   }
 }

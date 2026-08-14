@@ -18,6 +18,7 @@ type ApnsPayload = {
   type?: string;
   callId?: string;
   requestId?: string;
+  focusUserIds?: string[];
   caller?: {
     id: string;
     shareId: string;
@@ -237,6 +238,15 @@ export class ApnsService {
     });
   }
 
+  async notifyFriendsNearby(receiverId: string, body: string, focusUserIds: string[]) {
+    await this.notifyUser(receiverId, {
+      aps: { alert: { title: 'Вы рядом', body }, sound: 'default', 'thread-id': 'friends-nearby' },
+      type: 'friends_nearby',
+      focusUserIds,
+      url: this.mapUrl(focusUserIds),
+    });
+  }
+
   async notifyCallCancelled(receiverId: string, callId: string) {
     await this.notifyUser(receiverId, {
       aps: { 'content-available': 1 },
@@ -270,6 +280,11 @@ export class ApnsService {
 
   private profileUrl(shareId: string) {
     return `https://${process.env.PROJECT_WHOISIT_DOMAIN || 'whoisit.site'}/u/${shareId}`;
+  }
+
+  private mapUrl(userIds: string[]) {
+    const focus = encodeURIComponent(userIds.join(','));
+    return `https://${process.env.PROJECT_WHOISIT_DOMAIN || 'whoisit.site'}/map?focus=${focus}`;
   }
 
   private async send(deviceToken: string, payload: ApnsPayload, environment: string, pushType: 'alert' | 'background' | 'voip' = 'alert') {
