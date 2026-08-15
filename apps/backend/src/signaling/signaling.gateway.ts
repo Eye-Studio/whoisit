@@ -574,7 +574,12 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     socket.emit('match:found', { peerId: call.callerSocketId, role: 'callee', direct: true });
 
     for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
-      if (calleeSocketId !== socket.id) this.io.to(calleeSocketId).emit('direct:cancelled', { callId: call.id });
+      if (calleeSocketId !== socket.id) {
+        this.io.to(calleeSocketId).emit('direct:cancelled', {
+          callId: call.id,
+          reason: 'accepted_elsewhere',
+        });
+      }
     }
   }
 
@@ -612,7 +617,12 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     void this.notifyBusyWatchers(call.callerUserId);
     void this.notifyBusyWatchers(call.calleeUserId);
     for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
-      this.io.to(calleeSocketId).emit('direct:cancelled', { callId: call.id });
+      if (calleeSocketId !== socket.id) {
+        this.io.to(calleeSocketId).emit('direct:cancelled', {
+          callId: call.id,
+          reason: 'declined_elsewhere',
+        });
+      }
     }
   }
 

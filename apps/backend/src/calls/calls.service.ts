@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { CallOutcome } from '@prisma/client';
+import { CallOutcome, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -66,12 +66,19 @@ export class CallsService {
     await this.finishPair(callId, callerId, calleeId, 'OUTGOING_OFFLINE', 'INCOMING_MISSED');
   }
 
-  async listForUser(userId: string, limit = 50) {
+  async listForUser(userId: string, limit = 50, before?: Date, since?: Date) {
     const take = Math.min(Math.max(limit, 1), 100);
-    const calls = await this.prisma.callLog.findMany({
-      where: { userId, outcome: { not: 'RINGING' } },
+    const startedAt: Prisma.DateTimeFilter = {};
+    if (before) startedAt.lt = before;
+    if (since) startedAt.gte = since;
+    const rows = await this.prisma.callLog.findMany({
+      where: {
+        userId,
+        outcome: { not: 'RINGING' },
+        ...(before || since ? { startedAt } : {}),
+      },
       orderBy: { startedAt: 'desc' },
-      take,
+      take: take + 1,
       include: {
         peer: {
           select: { id: true, shareId: true, displayName: true, email: true, phoneLast4: true, avatarUrl: true },
@@ -79,7 +86,13 @@ export class CallsService {
       },
     });
 
-    return { calls };
+    const hasMore = rows.length > take;
+    const calls = hasMore ? rows.slice(0, take) : rows;
+    return {
+      calls,
+      hasMore,
+      nextBefore: hasMore ? calls[calls.length - 1]?.startedAt.toISOString() ?? null : null,
+    };
   }
 
   private async finishPair(
