@@ -187,10 +187,32 @@ export class AuthService {
 
   async reviewLogin(login: string, password: string) {
     const credentials = [
-      { slot: 'a', login: process.env.REVIEW_ACCOUNT_A_LOGIN || '', password: process.env.REVIEW_ACCOUNT_A_PASSWORD || '', name: 'Whoisit Review A' },
-      { slot: 'b', login: process.env.REVIEW_ACCOUNT_B_LOGIN || '', password: process.env.REVIEW_ACCOUNT_B_PASSWORD || '', name: 'Whoisit Review B' },
-    ];
-    if (credentials.some((item) => !item.login || !item.password)) throw new UnauthorizedException();
+      {
+        slot: 'apple-a',
+        login: process.env.REVIEW_APPLE_A_LOGIN || process.env.REVIEW_ACCOUNT_A_LOGIN || '',
+        password: process.env.REVIEW_APPLE_A_PASSWORD || process.env.REVIEW_ACCOUNT_A_PASSWORD || '',
+        name: 'Кто Там · Apple A',
+      },
+      {
+        slot: 'apple-b',
+        login: process.env.REVIEW_APPLE_B_LOGIN || process.env.REVIEW_ACCOUNT_B_LOGIN || '',
+        password: process.env.REVIEW_APPLE_B_PASSWORD || process.env.REVIEW_ACCOUNT_B_PASSWORD || '',
+        name: 'Кто Там · Apple B',
+      },
+      {
+        slot: 'android-a',
+        login: process.env.REVIEW_ANDROID_A_LOGIN || '',
+        password: process.env.REVIEW_ANDROID_A_PASSWORD || '',
+        name: 'Кто Там · Android A',
+      },
+      {
+        slot: 'android-b',
+        login: process.env.REVIEW_ANDROID_B_LOGIN || '',
+        password: process.env.REVIEW_ANDROID_B_PASSWORD || '',
+        name: 'Кто Там · Android B',
+      },
+    ].filter((item) => item.login && item.password);
+    if (credentials.length < 2) throw new UnauthorizedException();
     const selected = credentials.find((item) => this.secureEqual(login, item.login) && this.secureEqual(password, item.password));
     if (!selected) throw new UnauthorizedException();
 
@@ -220,10 +242,13 @@ export class AuthService {
         });
         provisioned[item.slot] = user.id;
       }
-      const a = provisioned.a;
-      const b = provisioned.b;
-      await tx.friendship.upsert({ where: { userId_friendId: { userId: a, friendId: b } }, create: { userId: a, friendId: b }, update: {} });
-      await tx.friendship.upsert({ where: { userId_friendId: { userId: b, friendId: a } }, create: { userId: b, friendId: a }, update: {} });
+      for (const pair of [['apple-a', 'apple-b'], ['android-a', 'android-b']] as const) {
+        const a = provisioned[pair[0]];
+        const b = provisioned[pair[1]];
+        if (!a || !b) continue;
+        await tx.friendship.upsert({ where: { userId_friendId: { userId: a, friendId: b } }, create: { userId: a, friendId: b }, update: {} });
+        await tx.friendship.upsert({ where: { userId_friendId: { userId: b, friendId: a } }, create: { userId: b, friendId: a }, update: {} });
+      }
       return provisioned;
     });
     return users[selected.slot];
