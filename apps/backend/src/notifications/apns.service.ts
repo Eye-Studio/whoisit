@@ -165,24 +165,14 @@ export class ApnsService {
 
     await Promise.all(
       tokens.map(({ token, environment }) =>
-        this.send(token, {
+        this.sendRegisteredToken(token, {
           aps: {
             'content-available': 1,
           },
           type: 'incoming_call',
           callId,
           caller,
-        }, environment, 'voip').then(() => {
-          this.logger.log(`APNs VoIP sent token=${token.slice(0, 8)}… env=${environment} callId=${callId}`);
-        }).catch(async (error) => {
-          if (this.shouldDeleteToken(error)) {
-            await this.prisma.iosVoipPushToken.deleteMany({ where: { token } });
-            this.logger.warn(`Removed invalid APNs VoIP token ${token.slice(0, 8)}…: ${String(error)}`);
-            return;
-          }
-
-          this.logger.warn(`APNs VoIP send failed for token ${token.slice(0, 8)}…: ${String(error)}`);
-        }),
+        }, environment, 'voip'),
       ),
     );
   }
@@ -266,19 +256,81 @@ export class ApnsService {
     if (!tokens.length) return false;
     const results = await Promise.all(
       tokens.map(({ token, environment }) =>
-        this.send(token, payload, environment, payload.aps.alert ? 'alert' : 'background').then(() => true).catch(async (error) => {
-          if (this.shouldDeleteToken(error)) {
-            await this.prisma.iosPushToken.deleteMany({ where: { token } });
-            this.logger.warn(`Removed invalid APNs token ${token.slice(0, 8)}…: ${String(error)}`);
-            return false;
-          }
-
-          this.logger.warn(`APNs send failed for token ${token.slice(0, 8)}…: ${String(error)}`);
-          return false;
-        }),
+        this.sendRegisteredToken(
+          token,
+          payload,
+          environment,
+          payload.aps.alert ? 'alert' : 'background',
+        ),
       ),
     );
     return results.some(Boolean);
+  }
+
+  private async sendRegisteredToken(
+    token: string,
+    payload: ApnsPayload,
+    environment: string,
+    pushType: 'alert' | 'background' | 'voip',
+  ) {
+    const normalizedEnvironment = this.normalizeEnvironment(environment);
+    try {
+      await this.send(token, payload, normalizedEnvironment, pushType);
+      if (pushType === 'voip') {
+        this.logger.log(`APNs VoIP sent token=${token.slice(0, 8)}… env=${normalizedEnvironment} callId=${payload.callId || '-'}`);
+      }
+      return true;
+    } catch (error) {
+      // Development and App Store builds produce tokens for different APNs
+      // gateways. Old clients or restored database rows can label a valid
+      // token with the wrong environment. A single BadDeviceToken must not
+      // make an otherwise reachable iPhone permanently uncallable.
+      if (this.isEnvironmentMismatch(error)) {
+        const fallbackEnvironment = normalizedEnvironment === 'sandbox' ? 'production' : 'sandbox';
+        try {
+          await this.send(token, payload, fallbackEnvironment, pushType);
+          if (pushType === 'voip') {
+            await this.prisma.iosVoipPushToken.updateMany({
+              where: { token },
+              data: { environment: fallbackEnvironment },
+            });
+          } else {
+            await this.prisma.iosPushToken.updateMany({
+              where: { token },
+              data: { environment: fallbackEnvironment },
+            });
+          }
+          this.logger.warn(
+            `Corrected APNs ${pushType} token environment token=${token.slice(0, 8)}… ${normalizedEnvironment}->${fallbackEnvironment}`,
+          );
+          return true;
+        } catch (fallbackError) {
+          await this.handleFailedRegisteredToken(token, pushType, fallbackError);
+          return false;
+        }
+      }
+
+      await this.handleFailedRegisteredToken(token, pushType, error);
+      return false;
+    }
+  }
+
+  private async handleFailedRegisteredToken(
+    token: string,
+    pushType: 'alert' | 'background' | 'voip',
+    error: unknown,
+  ) {
+    const label = pushType === 'voip' ? 'APNs VoIP' : 'APNs';
+    if (this.shouldDeleteToken(error)) {
+      if (pushType === 'voip') {
+        await this.prisma.iosVoipPushToken.deleteMany({ where: { token } });
+      } else {
+        await this.prisma.iosPushToken.deleteMany({ where: { token } });
+      }
+      this.logger.warn(`Removed invalid ${label} token ${token.slice(0, 8)}…: ${String(error)}`);
+      return;
+    }
+    this.logger.warn(`${label} send failed for token ${token.slice(0, 8)}…: ${String(error)}`);
   }
 
   private profileUrl(shareId: string) {
@@ -364,6 +416,10 @@ export class ApnsService {
       error.reason === 'BadDeviceToken' ||
       error.reason === 'DeviceTokenNotForTopic'
     );
+  }
+
+  private isEnvironmentMismatch(error: unknown) {
+    return error instanceof ApnsSendError && error.reason === 'BadDeviceToken';
   }
 
   private getProviderToken() {
