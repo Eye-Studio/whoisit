@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, Query, Req, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Param, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { Request } from 'express';
 import { SessionService } from '../auth/session.service';
 import { CallsService } from './calls.service';
@@ -9,6 +9,13 @@ export class CallsController {
     private callsService: CallsService,
     private sessionService: SessionService,
   ) {}
+
+  @Get(':callId/status')
+  async callStatus(@Param('callId') callId: string, @Req() req: Request) {
+    const userId = await this.sessionService.getUserId(req);
+    if (!userId) throw new UnauthorizedException();
+    return this.callsService.statusForUser(callId, userId);
+  }
 
   @Get()
   async listCalls(

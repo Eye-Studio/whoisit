@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -15,6 +15,7 @@ import { CallsService } from '../calls/calls.service';
 import { ApnsService } from '../notifications/apns.service';
 import { FcmService } from '../notifications/fcm.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
 
 type SignalPayload =
   | { type: 'offer'; sdp: RTCSessionDescriptionInit }
@@ -30,6 +31,14 @@ type DirectCall = {
   deliveryAttempt: number;
 };
 
+type PersistedActiveCall = {
+  id: string;
+  callerUserId: string;
+  calleeUserId: string;
+  callerSocketId: string;
+  calleeSocketId: string;
+};
+
 @WebSocketGateway({
   cors: {
     origin: process.env.CORS_ORIGIN || true,
@@ -40,7 +49,7 @@ type DirectCall = {
     skipMiddlewares: false,
   },
 })
-export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnect, OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SignalingGateway.name);
 
   @WebSocketServer()
@@ -60,6 +69,8 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
   private directDeliveryTimers = new Map<string, NodeJS.Timeout>();
   private presenceSubscriptions = new Map<string, Set<string>>();
   private foregroundSockets = new Set<string>();
+  private restoringActiveSockets = new Map<string, { caller?: string; callee?: string }>();
+  private activeCallLeaseTimer?: NodeJS.Timeout;
 
   constructor(
     private prisma: PrismaService,
@@ -67,7 +78,168 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     private apnsService: ApnsService,
     private fcmService: FcmService,
     private callsService: CallsService,
+    private redis: RedisService,
   ) {}
+
+  onModuleInit() {
+    this.activeCallLeaseTimer = setInterval(() => {
+      void this.refreshActiveCallLeases().catch((error) =>
+        this.logger.error('Failed refreshing active call leases', error));
+    }, 30_000);
+  }
+
+  onModuleDestroy() {
+    if (this.activeCallLeaseTimer) clearInterval(this.activeCallLeaseTimer);
+  }
+
+  private activeCallKey(callId: string) { return `whoisit:call:active:${callId}`; }
+  private userActiveCallKey(userId: string) { return `whoisit:user:${userId}:active-call`; }
+  private pendingCallKey(callId: string) { return `whoisit:call:pending:${callId}`; }
+  private userPendingCallKey(userId: string) { return `whoisit:user:${userId}:pending-call`; }
+
+  private async persistPendingCall(call: DirectCall) {
+    await this.redis.raw.multi()
+      .set(this.pendingCallKey(call.id), JSON.stringify(call), 'EX', 90)
+      .set(this.userPendingCallKey(call.callerUserId), call.id, 'EX', 90)
+      .set(this.userPendingCallKey(call.calleeUserId), call.id, 'EX', 90)
+      .exec();
+  }
+
+  private async removePersistedPendingCall(call: DirectCall) {
+    await this.redis.raw.del(
+      this.pendingCallKey(call.id),
+      this.userPendingCallKey(call.callerUserId),
+      this.userPendingCallKey(call.calleeUserId),
+    );
+  }
+
+  private async restorePersistedPendingCall(socket: Socket, userId: string) {
+    const callId = await this.redis.raw.get(this.userPendingCallKey(userId));
+    if (!callId) return;
+    const raw = await this.redis.raw.get(this.pendingCallKey(callId));
+    if (!raw) {
+      await this.redis.raw.del(this.userPendingCallKey(userId));
+      return;
+    }
+    let call: DirectCall;
+    try {
+      call = JSON.parse(raw) as DirectCall;
+    } catch {
+      await this.redis.raw.del(this.pendingCallKey(callId), this.userPendingCallKey(userId));
+      return;
+    }
+    if (call.callerUserId !== userId && call.calleeUserId !== userId) return;
+    const existing = this.directCalls.get(call.id);
+    if (existing) call = existing;
+    if (call.callerUserId === userId) call.callerSocketId = socket.id;
+    this.directCalls.set(call.id, call);
+    await this.persistPendingCall(call);
+    if (call.calleeUserId === userId) {
+      const caller = await this.getPublicUser(call.callerUserId);
+      socket.emit('direct:incoming', { callId: call.id, from: caller });
+      this.markDirectCallRinging(call);
+    } else {
+      socket.emit('direct:outgoing', { callId: call.id, friendId: call.calleeUserId, resumed: true });
+      this.scheduleDirectDeliveryCheck(call.id);
+    }
+    this.logger.log(`Restored pending direct call ${call.id} role=${call.callerUserId === userId ? 'caller' : 'callee'}`);
+  }
+
+  private async persistActiveCall(call: PersistedActiveCall) {
+    const value = JSON.stringify(call);
+    await this.redis.raw.multi()
+      .set(this.activeCallKey(call.id), value, 'EX', 180)
+      .set(this.userActiveCallKey(call.callerUserId), call.id, 'EX', 180)
+      .set(this.userActiveCallKey(call.calleeUserId), call.id, 'EX', 180)
+      .exec();
+  }
+
+  private async refreshActiveCallLeases() {
+    const callIds = new Set(this.activeDirectCallIdBySocket.values());
+    for (const callId of callIds) {
+      const raw = await this.redis.raw.get(this.activeCallKey(callId));
+      if (!raw) continue;
+      const call = JSON.parse(raw) as PersistedActiveCall;
+      await this.redis.raw.multi()
+        .expire(this.activeCallKey(callId), 180)
+        .expire(this.userActiveCallKey(call.callerUserId), 180)
+        .expire(this.userActiveCallKey(call.calleeUserId), 180)
+        .exec();
+    }
+  }
+
+  private async removePersistedActiveCall(callId: string, participantUserIds: string[]) {
+    await this.redis.raw.del(
+      this.activeCallKey(callId),
+      ...participantUserIds.map((userId) => this.userActiveCallKey(userId)),
+    );
+    this.restoringActiveSockets.delete(callId);
+  }
+
+  /**
+   * Socket ids are process/connection scoped and are deliberately not treated
+   * as durable identities. Redis keeps the call id and participants; after a
+   * backend restart both authenticated clients receive fresh socket ids and we
+   * rebuild the routing maps without ending the WebRTC call.
+   */
+  private async restorePersistedActiveCall(socketId: string, userId: string): Promise<boolean> {
+    const callId = await this.redis.raw.get(this.userActiveCallKey(userId));
+    if (!callId) return false;
+    const raw = await this.redis.raw.get(this.activeCallKey(callId));
+    if (!raw) {
+      await this.redis.raw.del(this.userActiveCallKey(userId));
+      return false;
+    }
+
+    let call: PersistedActiveCall;
+    try {
+      call = JSON.parse(raw) as PersistedActiveCall;
+    } catch {
+      await this.removePersistedActiveCall(callId, [userId]);
+      return false;
+    }
+    const role = call.callerUserId === userId ? 'caller' : call.calleeUserId === userId ? 'callee' : null;
+    if (!role) {
+      await this.redis.raw.del(this.userActiveCallKey(userId));
+      return false;
+    }
+
+    const restoring = this.restoringActiveSockets.get(callId) || {};
+    restoring[role] = socketId;
+    this.restoringActiveSockets.set(callId, restoring);
+    this.activeDirectCallIdBySocket.set(socketId, callId);
+
+    if (!restoring.caller || !restoring.callee) {
+      this.logger.log(`Active call ${callId} waiting for ${role === 'caller' ? 'callee' : 'caller'} reconnect`);
+      return true;
+    }
+
+    const callerSocketId = restoring.caller;
+    const calleeSocketId = restoring.callee;
+    if (!this.io.sockets.sockets.has(callerSocketId) || !this.io.sockets.sockets.has(calleeSocketId)) return true;
+
+    this.peerBySocket.set(callerSocketId, calleeSocketId);
+    this.peerBySocket.set(calleeSocketId, callerSocketId);
+    this.activeDirectCallIdBySocket.set(callerSocketId, callId);
+    this.activeDirectCallIdBySocket.set(calleeSocketId, callId);
+    await this.persistActiveCall({ ...call, callerSocketId, calleeSocketId });
+    this.restoringActiveSockets.delete(callId);
+
+    this.io.to(callerSocketId).emit('peer:reconnected', {
+      callId,
+      oldPeerId: call.calleeSocketId,
+      peerId: calleeSocketId,
+      role: 'caller',
+    });
+    this.io.to(calleeSocketId).emit('peer:reconnected', {
+      callId,
+      oldPeerId: call.callerSocketId,
+      peerId: callerSocketId,
+      role: 'callee',
+    });
+    this.logger.log(`Restored active call ${callId} with fresh sockets after process reconnect`);
+    return true;
+  }
 
   private dequeueValidWaiting(): string | null {
     while (this.waitingQueue.length) {
@@ -100,6 +272,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.activeDirectCallIdBySocket.delete(socketId);
     this.activeDirectCallIdBySocket.delete(peer);
     if (directCallId) await this.callsService.markEnded(directCallId);
+    if (directCallId) await this.removePersistedActiveCall(directCallId, participantUserIds);
 
     this.peerBySocket.delete(socketId);
     this.peerBySocket.delete(peer);
@@ -283,6 +456,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     }
 
     this.directCalls.delete(call.id);
+    await this.removePersistedPendingCall(call);
     this.broadcastPresenceForCall(call);
     await this.callsService.markUnavailable(call.id, call.callerUserId, call.calleeUserId);
     const caller = await this.getPublicUser(call.callerUserId);
@@ -374,12 +548,18 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
         `Cancelling ringing direct call ${callId} during socket cleanup socket=${socketId} role=${call.callerSocketId === socketId ? 'caller' : 'callee'}`,
       );
       this.directCalls.delete(callId);
+      await this.removePersistedPendingCall(call);
       this.broadcastPresenceForCall(call);
       this.clearDirectDeliveryTimer(callId);
       if (call.callerSocketId === socketId) {
         await this.callsService.markCallerCancelled(call.id, call.callerUserId, call.calleeUserId);
         await this.apnsService.notifyCallCancelled(call.calleeUserId, call.id);
         await this.fcmService.notifyCallCancelled(call.calleeUserId, call.id);
+        const caller = await this.getPublicUser(call.callerUserId);
+        if (caller) {
+          await this.apnsService.notifyMissedCall(call.calleeUserId, call.id, caller);
+          await this.fcmService.notifyMissedCall(call.calleeUserId, call.id, caller);
+        }
       } else {
         await this.callsService.markUnavailable(call.id, call.callerUserId, call.calleeUserId);
       }
@@ -512,6 +692,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       deliveryAttempt: 0,
     };
     this.directCalls.set(call.id, call);
+    await this.persistPendingCall(call);
     this.broadcastPresenceForCall(call);
     await this.callsService.startDirectCall(call.id, callerUserId, friendId);
     this.logger.log(`direct:call created callId=${call.id} callerSocket=${socket.id}`);
@@ -545,6 +726,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.logger.log(`direct:accept callId=${call.id} calleeSocket=${socket.id} callerSocket=${call.callerSocketId}`);
     if (!this.io.sockets.sockets.get(call.callerSocketId)) {
       this.directCalls.delete(call.id);
+      await this.removePersistedPendingCall(call);
       this.broadcastPresenceForCall(call);
       this.clearDirectDeliveryTimer(call.id);
       await this.callsService.markUnavailable(call.id, call.callerUserId, call.calleeUserId);
@@ -553,6 +735,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     }
 
     this.directCalls.delete(call.id);
+    await this.removePersistedPendingCall(call);
     this.broadcastPresenceForCall(call);
     this.clearDirectDeliveryTimer(call.id);
     await this.callsService.markAnswered(call.id, call.callerUserId, call.calleeUserId);
@@ -565,6 +748,13 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.peerBySocket.set(socket.id, call.callerSocketId);
     this.activeDirectCallIdBySocket.set(call.callerSocketId, call.id);
     this.activeDirectCallIdBySocket.set(socket.id, call.id);
+    await this.persistActiveCall({
+      id: call.id,
+      callerUserId: call.callerUserId,
+      calleeUserId: call.calleeUserId,
+      callerSocketId: call.callerSocketId,
+      calleeSocketId: socket.id,
+    });
     this.broadcastPresenceForCall(call);
     await this.setStatus(call.callerSocketId, 'IN_CALL');
     await this.setStatus(socket.id, 'IN_CALL');
@@ -610,6 +800,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     if (!userId || !call || call.calleeUserId !== userId) return;
 
     this.directCalls.delete(call.id);
+    await this.removePersistedPendingCall(call);
     this.broadcastPresenceForCall(call);
     this.clearDirectDeliveryTimer(call.id);
     await this.callsService.markDeclined(call.id, call.callerUserId, call.calleeUserId);
@@ -639,6 +830,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     if (!callerUserId || !call || call.callerUserId !== callerUserId) return;
 
     this.directCalls.delete(call.id);
+    await this.removePersistedPendingCall(call);
     this.broadcastPresenceForCall(call);
     this.clearDirectDeliveryTimer(call.id);
     await this.callsService.markCallerCancelled(call.id, call.callerUserId, call.calleeUserId);
@@ -646,6 +838,11 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     void this.notifyBusyWatchers(call.calleeUserId);
     await this.apnsService.notifyCallCancelled(call.calleeUserId, call.id);
     await this.fcmService.notifyCallCancelled(call.calleeUserId, call.id);
+    const caller = await this.getPublicUser(call.callerUserId);
+    if (caller) {
+      await this.apnsService.notifyMissedCall(call.calleeUserId, call.id, caller);
+      await this.fcmService.notifyMissedCall(call.calleeUserId, call.id, caller);
+    }
     for (const calleeSocketId of this.socketsByUserId.get(call.calleeUserId) || []) {
       this.io.to(calleeSocketId).emit('direct:cancelled', { callId: call.id });
     }
@@ -665,7 +862,9 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       const wasOffline = !(this.socketsByUserId.get(userId)?.size);
       resumedActiveCall = this.rebindDisconnectedCallSocket(socket.id, userId);
       if (!resumedActiveCall) this.bindUserSocket(socket.id, userId);
+      if (!resumedActiveCall) resumedActiveCall = await this.restorePersistedActiveCall(socket.id, userId);
       this.rebindPendingOutgoingCalls(socket.id, userId);
+      await this.restorePersistedPendingCall(socket, userId);
       await this.emitPendingDirectCalls(socket, userId);
       if (wasOffline) void this.notifyOnlineWatchers(userId).catch((error) => {
         this.logger.error(`Failed online watcher notification subject=${userId}`, error);
@@ -682,6 +881,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       socketId: socket.id,
       authenticated: Boolean(userId),
       iceServers: userId ? this.getIceServers() : [],
+      activeCallId: this.activeDirectCallIdBySocket.get(socket.id) || null,
     });
   }
 
@@ -737,6 +937,14 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       this.activeDirectCallIdBySocket.set(newSocketId, callId);
       const call = this.directCalls.get(callId);
       if (call?.callerSocketId === oldSocketId) call.callerSocketId = newSocketId;
+      const persisted = this.redis.raw.get(this.activeCallKey(callId));
+      void persisted.then((raw) => {
+        if (!raw) return;
+        const active = JSON.parse(raw) as PersistedActiveCall;
+        active.callerSocketId = active.callerUserId === userId ? newSocketId : peerSocketId;
+        active.calleeSocketId = active.calleeUserId === userId ? newSocketId : peerSocketId;
+        return this.persistActiveCall(active);
+      }).catch((error) => this.logger.error(`Failed persisting rebound call ${callId}`, error));
     }
 
     this.unbindUserSocket(oldSocketId);

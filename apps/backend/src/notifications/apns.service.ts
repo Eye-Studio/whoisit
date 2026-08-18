@@ -17,6 +17,7 @@ type ApnsPayload = {
   url?: string;
   type?: string;
   callId?: string;
+  expiresAt?: number;
   requestId?: string;
   focusUserIds?: string[];
   caller?: {
@@ -171,6 +172,7 @@ export class ApnsService {
           },
           type: 'incoming_call',
           callId,
+          expiresAt: Date.now() + 45_000,
           caller,
         }, environment, 'voip'),
       ),

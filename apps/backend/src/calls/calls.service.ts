@@ -95,6 +95,20 @@ export class CallsService {
     };
   }
 
+  async statusForUser(callId: string, userId: string) {
+    const call = await this.prisma.callLog.findUnique({
+      where: { userId_callId: { userId, callId } },
+      select: { outcome: true, answeredAt: true, endedAt: true },
+    });
+    if (!call) return { exists: false, active: false, outcome: null };
+    return {
+      exists: true,
+      active: call.endedAt === null && (call.outcome === 'RINGING' || call.outcome === 'ANSWERED'),
+      outcome: call.outcome,
+      answered: call.answeredAt !== null,
+    };
+  }
+
   private async finishPair(
     callId: string,
     callerId: string,
