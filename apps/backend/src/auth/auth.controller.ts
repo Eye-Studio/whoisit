@@ -32,14 +32,17 @@ export class AuthController {
   async iosAuth(
     @Param('provider') providerParam: string,
     @Query('linkCode') linkCode: string | undefined,
+    @Query('bundleId') bundleId: string | undefined,
     @Res() res: Response,
   ) {
     const provider = getProviderName(providerParam);
     if (!provider) throw new BadRequestException('Unknown provider');
 
     const linkUserId = linkCode ? await this.sessionService.consumeMobileLinkCode(linkCode) : null;
-    const state = linkUserId ? this.buildIosLinkState(linkUserId) : this.buildIosState();
-    res.append('Set-Cookie', this.buildIosOAuthFlowCookie(provider));
+    const originalState = linkUserId ? this.buildIosLinkState(linkUserId) : this.buildIosState();
+    const modern = bundleId === 'site.whoisit.app';
+    const state = modern ? `iosapp:${originalState}` : originalState;
+    res.append('Set-Cookie', this.buildIosOAuthFlowCookie(modern ? `${provider}:site.whoisit.app` : provider));
     if (provider === 'vk') {
       const pkce = this.authService.createVkPkce();
       res.append('Set-Cookie', this.authService.buildVkPkceCookie(pkce.verifier));
@@ -73,6 +76,12 @@ export class AuthController {
     const provider = getProviderName(providerParam);
     if (!provider) throw new BadRequestException('Unknown provider');
 
+    const callbackState = typeof query.state === 'string' ? query.state : undefined;
+    const modernCallback = callbackState?.startsWith('iosapp:') ||
+      this.getCookie(req.headers.cookie, 'whoisit_ios_oauth') === `${provider}:site.whoisit.app`;
+    const oauthState = callbackState?.startsWith('iosapp:') ? callbackState.slice(7) : callbackState;
+    const callbackScheme = modernCallback ? 'site.whoisit.app' : undefined;
+
     if (query.error) {
       if (this.isIosCallback(req, query.state as string | undefined, provider)) {
         res.append('Set-Cookie', this.clearIosOAuthFlowCookie());
@@ -84,7 +93,7 @@ export class AuthController {
             ok: false,
             provider,
             error: query.error,
-          }),
+          }, callbackScheme),
         );
       }
       return res.status(400).json({ error: query.error, description: query.error_description });
@@ -109,7 +118,7 @@ export class AuthController {
     const result = await this.authService.handleCallback(
       provider,
       code,
-      query.state as string | undefined,
+      oauthState,
       vkVerifier,
       query.device_id as string | undefined,
       typeof query.user === 'string' ? query.user : undefined,
@@ -132,7 +141,7 @@ export class AuthController {
           userId: result.userId,
           isNewUser: result.isNewUser,
           code: mobileCode,
-        }),
+        }, callbackScheme),
       );
     }
 
@@ -183,12 +192,13 @@ export class AuthController {
   }
 
   private isIosState(state?: string) {
-    return typeof state === 'string' && (state.startsWith('ios:') || state.startsWith('ioslink:'));
+    return typeof state === 'string' && (state.startsWith('ios:') || state.startsWith('ioslink:') || state.startsWith('iosapp:'));
   }
 
   private isIosCallback(req: Request, state: string | undefined, provider: string) {
     if (this.isIosState(state)) return true;
-    return this.getCookie(req.headers.cookie, 'whoisit_ios_oauth') === provider;
+    const flow = this.getCookie(req.headers.cookie, 'whoisit_ios_oauth');
+    return flow === provider || flow === `${provider}:site.whoisit.app`;
   }
 
   private buildIosOAuthFlowCookie(provider: string) {
@@ -224,8 +234,8 @@ export class AuthController {
     return undefined;
   }
 
-  private buildIosRedirect(params: Record<string, string | boolean | undefined>) {
-    const scheme = process.env.IOS_OAUTH_REDIRECT_SCHEME || 'whoisit';
+  private buildIosRedirect(params: Record<string, string | boolean | undefined>, callbackScheme?: string) {
+    const scheme = callbackScheme === 'site.whoisit.app' ? callbackScheme : process.env.IOS_OAUTH_REDIRECT_SCHEME || 'whoisit';
     const url = new URL(`${scheme}://oauth`);
     url.searchParams.set('cookieName', this.sessionService.getCookieName());
 

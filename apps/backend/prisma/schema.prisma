@@ -160,6 +160,7 @@ model IosPushToken {
   id        String   @id @default(uuid())
   token     String   @unique
   environment String  @default("production")
+  bundleId  String   @default("eye.whoisit")
   userId    String
   user      User     @relation(fields: [userId], references: [id])
   createdAt DateTime @default(now())
@@ -172,6 +173,7 @@ model IosVoipPushToken {
   id        String   @id @default(uuid())
   token     String   @unique
   environment String  @default("production")
+  bundleId  String   @default("eye.whoisit")
   userId    String
   user      User     @relation(fields: [userId], references: [id])
   createdAt DateTime @default(now())

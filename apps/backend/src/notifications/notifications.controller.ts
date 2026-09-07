@@ -16,11 +16,12 @@ export class NotificationsController {
   async registerIosToken(
     @Body('token') token: string | undefined,
     @Body('environment') environment: string | undefined,
+    @Body('bundleId') bundleId: string | undefined,
     @Req() req: Request,
   ) {
     const userId = await this.sessionService.getUserId(req);
     if (!userId) throw new UnauthorizedException();
-    return this.apnsService.registerToken(userId, token || '', environment || 'production');
+    return this.apnsService.registerToken(userId, token || '', environment || 'production', bundleId);
   }
 
   @Delete('ios-token')
@@ -34,11 +35,12 @@ export class NotificationsController {
   async registerIosVoipToken(
     @Body('token') token: string | undefined,
     @Body('environment') environment: string | undefined,
+    @Body('bundleId') bundleId: string | undefined,
     @Req() req: Request,
   ) {
     const userId = await this.sessionService.getUserId(req);
     if (!userId) throw new UnauthorizedException();
-    return this.apnsService.registerVoipToken(userId, token || '', environment || 'production');
+    return this.apnsService.registerVoipToken(userId, token || '', environment || 'production', bundleId);
   }
 
   @Delete('ios-voip-token')

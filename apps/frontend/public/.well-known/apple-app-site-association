@@ -3,6 +3,10 @@
     "apps": [],
     "details": [
       {
+        "appID": "7YAKNTR4V3.site.whoisit.app",
+        "paths": ["*"]
+      },
+      {
         "appID": "7YAKNTR4V3.eye.whoisit",
         "paths": ["*"]
       }

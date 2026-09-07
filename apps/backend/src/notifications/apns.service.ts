@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { createSign } from 'crypto';
 import { connect, IncomingHttpHeaders } from 'http2';
 import { PrismaService } from '../prisma/prisma.service';
@@ -47,15 +47,16 @@ export class ApnsService {
 
   constructor(private prisma: PrismaService) {}
 
-  async registerToken(userId: string, token: string, environment = 'production') {
+  async registerToken(userId: string, token: string, environment = 'production', bundleId?: string) {
+    const normalizedBundleId = this.normalizeBundleId(bundleId);
     const normalized = this.normalizeToken(token);
     if (!normalized) return { ok: false };
     const normalizedEnvironment = this.normalizeEnvironment(environment);
 
     await this.prisma.iosPushToken.upsert({
       where: { token: normalized },
-      create: { token: normalized, userId, environment: normalizedEnvironment },
-      update: { userId, environment: normalizedEnvironment },
+      create: { token: normalized, userId, environment: normalizedEnvironment, bundleId: normalizedBundleId },
+      update: { userId, environment: normalizedEnvironment, bundleId: normalizedBundleId },
     });
 
     return { ok: true };
@@ -75,15 +76,16 @@ export class ApnsService {
     return { ok: true };
   }
 
-  async registerVoipToken(userId: string, token: string, environment = 'production') {
+  async registerVoipToken(userId: string, token: string, environment = 'production', bundleId?: string) {
+    const normalizedBundleId = this.normalizeBundleId(bundleId);
     const normalized = this.normalizeToken(token);
     if (!normalized) return { ok: false };
     const normalizedEnvironment = this.normalizeEnvironment(environment);
 
     await this.prisma.iosVoipPushToken.upsert({
       where: { token: normalized },
-      create: { token: normalized, userId, environment: normalizedEnvironment },
-      update: { userId, environment: normalizedEnvironment },
+      create: { token: normalized, userId, environment: normalizedEnvironment, bundleId: normalizedBundleId },
+      update: { userId, environment: normalizedEnvironment, bundleId: normalizedBundleId },
     });
 
     return { ok: true };
@@ -160,12 +162,12 @@ export class ApnsService {
 
     const tokens = await this.prisma.iosVoipPushToken.findMany({
       where: { userId: receiverId },
-      select: { token: true, environment: true },
+      select: { token: true, environment: true, bundleId: true },
     });
     this.logger.log(`Sending incoming call VoIP push callId=${callId} receiver=${receiverId} tokens=${tokens.length}`);
 
     await Promise.all(
-      tokens.map(({ token, environment }) =>
+      tokens.map(({ token, environment, bundleId }) =>
         this.sendRegisteredToken(token, {
           aps: {
             'content-available': 1,
@@ -174,7 +176,7 @@ export class ApnsService {
           callId,
           expiresAt: Date.now() + 45_000,
           caller,
-        }, environment, 'voip'),
+        }, environment, 'voip', bundleId),
       ),
     );
   }
@@ -252,17 +254,18 @@ export class ApnsService {
 
     const tokens = await this.prisma.iosPushToken.findMany({
       where: { userId: receiverId },
-      select: { token: true, environment: true },
+      select: { token: true, environment: true, bundleId: true },
     });
 
     if (!tokens.length) return false;
     const results = await Promise.all(
-      tokens.map(({ token, environment }) =>
+      tokens.map(({ token, environment, bundleId }) =>
         this.sendRegisteredToken(
           token,
           payload,
           environment,
           payload.aps.alert ? 'alert' : 'background',
+          bundleId,
         ),
       ),
     );
@@ -274,10 +277,11 @@ export class ApnsService {
     payload: ApnsPayload,
     environment: string,
     pushType: 'alert' | 'background' | 'voip',
+    bundleId: string,
   ) {
     const normalizedEnvironment = this.normalizeEnvironment(environment);
     try {
-      await this.send(token, payload, normalizedEnvironment, pushType);
+      await this.send(token, payload, normalizedEnvironment, pushType, bundleId);
       if (pushType === 'voip') {
         this.logger.log(`APNs VoIP sent token=${token.slice(0, 8)}… env=${normalizedEnvironment} callId=${payload.callId || '-'}`);
       }
@@ -290,7 +294,7 @@ export class ApnsService {
       if (this.isEnvironmentMismatch(error)) {
         const fallbackEnvironment = normalizedEnvironment === 'sandbox' ? 'production' : 'sandbox';
         try {
-          await this.send(token, payload, fallbackEnvironment, pushType);
+          await this.send(token, payload, fallbackEnvironment, pushType, bundleId);
           if (pushType === 'voip') {
             await this.prisma.iosVoipPushToken.updateMany({
               where: { token },
@@ -344,16 +348,12 @@ export class ApnsService {
     return `https://${process.env.PROJECT_WHOISIT_DOMAIN || 'whoisit.site'}/map?focus=${focus}`;
   }
 
-  private async send(deviceToken: string, payload: ApnsPayload, environment: string, pushType: 'alert' | 'background' | 'voip' = 'alert') {
-    const bundleId = process.env.APNS_BUNDLE_ID;
-    if (!bundleId) return;
+  private async send(deviceToken: string, payload: ApnsPayload, environment: string, pushType: 'alert' | 'background' | 'voip', bundleId: string) {
+    const topic = this.topicFor(bundleId, pushType);
 
     const useSandbox = this.normalizeEnvironment(environment) === 'sandbox';
     const host = useSandbox ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com';
     const jwt = this.getProviderToken();
-    const topic = pushType === 'voip'
-      ? process.env.APNS_VOIP_TOPIC || `${bundleId}.voip`
-      : bundleId;
 
     await new Promise<void>((resolve, reject) => {
       const client = connect(host);
@@ -364,6 +364,8 @@ export class ApnsService {
         'apns-topic': topic,
         'apns-push-type': pushType,
         'apns-priority': pushType === 'background' ? '5' : '10',
+        // Never deliver an old incoming call when a powered-off phone returns.
+        'apns-expiration': pushType === 'voip' ? '0' : String(Math.floor(Date.now() / 1000) + 86400),
         'content-type': 'application/json',
       });
 
@@ -395,6 +397,20 @@ export class ApnsService {
     return normalized.length >= 32 ? normalized : null;
   }
 
+  private normalizeBundleId(bundleId?: string) {
+    // Missing field is an old client, independent of deployment defaults.
+    const value = bundleId === undefined ? 'eye.whoisit' : bundleId;
+    if (value !== 'eye.whoisit' && value !== 'site.whoisit.app') {
+      throw new BadRequestException('Unsupported iOS bundle ID');
+    }
+    return value;
+  }
+
+  private topicFor(bundleId: string, pushType: 'alert' | 'background' | 'voip') {
+    const appId = this.normalizeBundleId(bundleId);
+    return pushType === 'voip' ? `${appId}.voip` : appId;
+  }
+
   private normalizeEnvironment(environment: string) {
     return environment === 'sandbox' || environment === 'development' || environment === 'debug'
       ? 'sandbox'
@@ -415,8 +431,7 @@ export class ApnsService {
     return (
       error.status === 410 ||
       error.reason === 'Unregistered' ||
-      error.reason === 'BadDeviceToken' ||
-      error.reason === 'DeviceTokenNotForTopic'
+      error.reason === 'BadDeviceToken'
     );
   }
 
@@ -437,7 +452,7 @@ export class ApnsService {
     const sign = createSign('sha256');
     sign.update(signingInput);
     sign.end();
-    const signature = this.base64Url(sign.sign(privateKey));
+    const signature = this.base64Url(sign.sign({ key: privateKey, dsaEncoding: 'ieee-p1363' }));
     const token = `${signingInput}.${signature}`;
 
     this.cachedToken = { value: token, expiresAt: now + 50 * 60 };
@@ -456,7 +471,6 @@ export class ApnsService {
     return Boolean(
       process.env.APNS_TEAM_ID &&
       process.env.APNS_KEY_ID &&
-      process.env.APNS_BUNDLE_ID &&
       (process.env.APNS_PRIVATE_KEY || process.env.APNS_PRIVATE_KEY_BASE64),
     );
   }
