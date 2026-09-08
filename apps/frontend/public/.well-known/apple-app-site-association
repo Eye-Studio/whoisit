@@ -4,11 +4,11 @@
     "details": [
       {
         "appID": "7YAKNTR4V3.site.whoisit.app",
-        "paths": ["*"]
+        "paths": ["NOT /auth", "NOT /auth/*", "*"]
       },
       {
         "appID": "7YAKNTR4V3.eye.whoisit",
-        "paths": ["*"]
+        "paths": ["NOT /auth", "NOT /auth/*", "*"]
       }
     ]
   }
