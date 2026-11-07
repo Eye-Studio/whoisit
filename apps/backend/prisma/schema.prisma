@@ -50,6 +50,11 @@ model User {
   updatedAt          DateTime            @updatedAt
   termsAcceptedAt    DateTime?
   termsVersion       String?
+  personalDataConsentAt DateTime?
+  adultConfirmedAt     DateTime?
+  marketingConsent     Boolean @default(false)
+  marketingConsentUpdatedAt DateTime?
+  registrationConsentVersion String?
 }
 
 enum LocationVisibility {

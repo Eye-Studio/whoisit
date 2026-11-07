@@ -9,6 +9,7 @@ import * as geoip from 'geoip-lite';
 import sharp = require('sharp');
 import { PrismaService } from '../prisma/prisma.service';
 import { OAuthProfile, ProviderName, PROVIDERS } from './auth.providers';
+import { exchangeVkNativeCode, VK_IOS_CLIENT_ID, VkNativeCode } from './vk-native-auth';
 
 type TokenResponse = {
   accessToken: string;
@@ -185,6 +186,24 @@ export class AuthService {
     });
   }
 
+  async acceptRegistrationConsent(userId: string, body: any) {
+    if (body?.version !== '2026-11-06' || body?.personalData !== true ||
+        body?.adult !== true || typeof body?.marketing !== 'boolean') {
+      throw new BadRequestException('Explicit personal data consent and adult confirmation are required');
+    }
+    const now = new Date();
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        termsAcceptedAt: now, termsVersion: AuthService.CURRENT_TERMS_VERSION,
+        personalDataConsentAt: now, adultConfirmedAt: now,
+        marketingConsent: body.marketing, marketingConsentUpdatedAt: now,
+        registrationConsentVersion: body.version,
+      },
+      select: { registrationConsentVersion: true, marketingConsent: true },
+    });
+  }
+
   async reviewLogin(login: string, password: string) {
     const credentials = [
       {
@@ -335,9 +354,12 @@ export class AuthService {
     vkVerifier?: string,
     vkDeviceId?: string,
     providerUserPayload?: string,
+    providerState?: string,
   ) {
     const linkUserId = this.parseState(state);
-    const token = await this.exchangeCode(provider, code, state, vkVerifier, vkDeviceId);
+    // Routing/link parsing may strip an iOS prefix, but OAuth must round-trip
+    // the exact state originally sent to the provider.
+    const token = await this.exchangeCode(provider, code, providerState ?? state, vkVerifier, vkDeviceId);
     const profile = await this.fetchProfile(provider, token);
     if (provider === 'apple') {
       const appleName = this.getAppleName(providerUserPayload);
@@ -347,6 +369,19 @@ export class AuthService {
         profile.name ||= appleName.name;
       }
     }
+    return this.persistOAuthProfile(provider, profile, token, linkUserId);
+  }
+
+  async signInWithNativeVk(code: VkNativeCode, linkUserId?: string) {
+    const token = await exchangeVkNativeCode(code, process.env.VK_IOS_CLIENT_SECRET);
+    const profile = await this.fetchProfile('vk', token, VK_IOS_CLIENT_ID);
+    if (profile.providerUserId !== token.providerUserId) {
+      throw new UnauthorizedException('VK profile does not match authorization');
+    }
+    return this.persistOAuthProfile('vk', profile, token, linkUserId);
+  }
+
+  private async persistOAuthProfile(provider: ProviderName, profile: OAuthProfile, token: TokenResponse, linkUserId?: string) {
     const profileNames = this.getProfileNameParts(profile);
     const verifiedPhone = this.getVerifiedPhone(profile);
     const verifiedPhoneHash = verifiedPhone ? this.hashPhoneNumber(verifiedPhone) : undefined;
@@ -616,7 +651,7 @@ export class AuthService {
     return { accessToken: json.access_token, idToken: json.id_token };
   }
 
-  private async fetchProfile(provider: ProviderName, token: TokenResponse): Promise<OAuthProfile> {
+  private async fetchProfile(provider: ProviderName, token: TokenResponse, vkClientId?: string): Promise<OAuthProfile> {
     if (provider === 'google') {
       const res = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
         headers: { Authorization: `Bearer ${token.accessToken}` },
@@ -722,12 +757,13 @@ export class AuthService {
 
     const vkProfileBody = new URLSearchParams({
       access_token: token.accessToken,
-      client_id: this.getClientId('vk'),
+      client_id: vkClientId || this.getClientId('vk'),
     });
     const res = await fetch('https://id.vk.ru/oauth2/user_info', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: vkProfileBody,
+      signal: AbortSignal.timeout(15000),
     });
     const json = await res.json();
     if (!res.ok || json.error) throw new BadRequestException(json.error || json);

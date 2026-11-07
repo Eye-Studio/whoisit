@@ -77,9 +77,14 @@ export class AuthController {
     if (!provider) throw new BadRequestException('Unknown provider');
 
     const callbackState = typeof query.state === 'string' ? query.state : undefined;
-    const modernCallback = callbackState?.startsWith('iosapp:') ||
-      this.getCookie(req.headers.cookie, 'whoisit_ios_oauth') === `${provider}:site.whoisit.app`;
-    const oauthState = callbackState?.startsWith('iosapp:') ? callbackState.slice(7) : callbackState;
+    const webCallback = callbackState?.startsWith('web:') === true;
+    if (webCallback && this.getCookie(req.headers.cookie, 'whoisit_web_oauth') !== `${provider}:${callbackState}`) {
+      throw new BadRequestException('Invalid or expired web OAuth state');
+    }
+    const modernCallback = !webCallback && (callbackState?.startsWith('iosapp:') ||
+      this.getCookie(req.headers.cookie, 'whoisit_ios_oauth') === `${provider}:site.whoisit.app`);
+    const oauthState = callbackState?.startsWith('iosapp:') ? callbackState.slice(7)
+      : webCallback ? callbackState!.slice(4) : callbackState;
     const callbackScheme = modernCallback ? 'site.whoisit.app' : undefined;
 
     if (query.error) {
@@ -96,16 +101,25 @@ export class AuthController {
           }, callbackScheme),
         );
       }
+      if (process.env.FRONTEND_URL) {
+        res.append('Set-Cookie', this.buildWebOAuthFlowCookie('', 0));
+        const redirectUrl = new URL('/web', process.env.FRONTEND_URL);
+        redirectUrl.searchParams.set('auth', 'error');
+        redirectUrl.searchParams.set('provider', provider);
+        return res.redirect(redirectUrl.toString());
+      }
       return res.status(400).json({ error: query.error, description: query.error_description });
     }
 
     const code = query.code as string | undefined;
     if (!code) {
       const currentUserId = await this.sessionService.getUserId(req);
-      const state = this.authService.buildState(currentUserId || undefined);
+      const state = `web:${this.authService.buildState(currentUserId || undefined) || randomUUID()}`;
+      res.append('Set-Cookie', this.clearIosOAuthFlowCookie());
+      res.append('Set-Cookie', this.buildWebOAuthFlowCookie(`${provider}:${state}`));
       if (provider === 'vk') {
         const pkce = this.authService.createVkPkce();
-        res.setHeader('Set-Cookie', this.authService.buildVkPkceCookie(pkce.verifier));
+        res.append('Set-Cookie', this.authService.buildVkPkceCookie(pkce.verifier));
         const url = this.authService.getAuthUrl(provider, state, pkce.challenge);
         return res.redirect(url);
       }
@@ -122,6 +136,7 @@ export class AuthController {
       vkVerifier,
       query.device_id as string | undefined,
       typeof query.user === 'string' ? query.user : undefined,
+      callbackState,
     );
     const mobileCode = isIosCallback
       ? await this.sessionService.createMobileAuthCode(result.userId)
@@ -132,6 +147,7 @@ export class AuthController {
     if (isIosCallback) {
       res.append('Set-Cookie', this.clearIosOAuthFlowCookie());
     }
+    if (webCallback) res.append('Set-Cookie', this.buildWebOAuthFlowCookie('', 0));
 
     if (isIosCallback) {
       return res.redirect(
@@ -148,6 +164,9 @@ export class AuthController {
     const frontendUrl = process.env.FRONTEND_URL;
     if (frontendUrl) {
       const redirectUrl = new URL(frontendUrl);
+      redirectUrl.pathname = '/web';
+      redirectUrl.search = '';
+      redirectUrl.hash = '';
       redirectUrl.searchParams.set('auth', 'success');
       redirectUrl.searchParams.set('provider', provider);
       redirectUrl.searchParams.set('userId', result.userId);
@@ -196,9 +215,18 @@ export class AuthController {
   }
 
   private isIosCallback(req: Request, state: string | undefined, provider: string) {
+    if (state?.startsWith('web:')) return false;
     if (this.isIosState(state)) return true;
     const flow = this.getCookie(req.headers.cookie, 'whoisit_ios_oauth');
     return flow === provider || flow === `${provider}:site.whoisit.app`;
+  }
+
+  private buildWebOAuthFlowCookie(value: string, maxAge = 600) {
+    return [
+      `whoisit_web_oauth=${encodeURIComponent(value)}`, 'Path=/auth',
+      'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`,
+      ...(process.env.NODE_ENV === 'production' ? ['Secure'] : []),
+    ].join('; ');
   }
 
   private buildIosOAuthFlowCookie(provider: string) {
@@ -317,6 +345,13 @@ export class ApiUserController {
     return this.authService.acceptTerms(userId, version || '');
   }
 
+  @Post('user/registration-consent')
+  async acceptRegistrationConsent(@Body() body: unknown, @Req() req: Request) {
+    const userId = await this.sessionService.getUserId(req);
+    if (!userId) throw new UnauthorizedException();
+    return this.authService.acceptRegistrationConsent(userId, body);
+  }
+
   @Post('mobile-session')
   async createMobileSession(@Body('code') code: string) {
     if (!code) throw new BadRequestException('Missing code');
@@ -326,6 +361,20 @@ export class ApiUserController {
       sid,
       cookieName: this.sessionService.getCookieName(),
     };
+  }
+
+  @Post('vk/ios-session')
+  async createNativeVkSession(@Body() body: any) {
+    if (body?.linkCode !== undefined && (typeof body.linkCode !== 'string' || !body.linkCode || body.linkCode.length > 512)) {
+      throw new BadRequestException('Invalid link code');
+    }
+    const linkUserId = body?.linkCode
+      ? await this.sessionService.consumeMobileLinkCode(body.linkCode)
+      : undefined;
+    if (body?.linkCode && !linkUserId) throw new UnauthorizedException('Link request expired');
+    const result = await this.authService.signInWithNativeVk(body, linkUserId || undefined);
+    const sid = await this.sessionService.createSessionId(result.userId);
+    return { sid, cookieName: this.sessionService.getCookieName() };
   }
 
   @Post('review-session')

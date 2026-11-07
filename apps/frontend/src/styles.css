@@ -9,7 +9,42 @@ body {
 .appLegalLinks { position: fixed; left: 14px; bottom: 10px; z-index: 20; display: flex; gap: 12px; font-size: 11px; opacity: .55; }
 .appLegalLinks a { color: #fff; text-decoration: none; }
 .appLegalLinks a:hover { text-decoration: underline; opacity: 1; }
-.legalPage { position:relative; isolation:isolate; min-height:100vh; padding:0 24px; color:#f4f2ec; background:#000; overflow:auto; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; }
+
+.bottomLoginTrigger {
+  position: fixed;
+  z-index: 24;
+  left: 50%;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  min-width: 164px;
+  height: 50px;
+  padding: 0 24px;
+  border: 1px solid rgba(255,255,255,.28);
+  border-radius: 999px;
+  background: rgba(20,22,26,.62);
+  color: #fff;
+  box-shadow: 0 16px 42px rgba(0,0,0,.38), inset 0 1px rgba(255,255,255,.12);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font: 750 15px/1 Inter, system-ui, sans-serif;
+  cursor: pointer;
+  transition: transform .22s ease, background .22s ease, border-color .22s ease;
+}
+
+.bottomLoginTrigger:hover {
+  transform: translateX(-50%) translateY(-2px);
+  background: rgba(34,37,43,.72);
+  border-color: rgba(255,255,255,.48);
+}
+
+.bottomLoginTrigger:active {
+  transform: translateX(-50%) translateY(1px) scale(.985);
+}
+.legalPage { position:relative; isolation:isolate; height:100vh; height:100dvh; min-height:0; padding:0 24px; color:#f4f2ec; background:#000; overflow-x:hidden; overflow-y:auto; overscroll-behavior-y:contain; -webkit-overflow-scrolling:touch; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; }
 .legalAtmosphere { position:absolute; inset:0; z-index:-1; overflow:hidden; pointer-events:none; }
 .legalAtmosphere i { position:absolute; left:var(--x); top:var(--y); width:var(--size); aspect-ratio:1; border-radius:50%; opacity:var(--opacity); background:#fff; filter:blur(.5px); pointer-events:none; }
 .legalNav { position:relative; z-index:2; max-width:980px; min-height:104px; margin:0 auto; display:flex; justify-content:space-between; gap:28px; align-items:center; border-bottom:1px solid #25292b; }
@@ -1039,3 +1074,12 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .adminLoginBackdrop { position:fixed; inset:0; display:grid; place-items:center; background:rgba(0,0,0,.72); backdrop-filter:blur(8px); }
 .adminLogin { width:min(380px,calc(100vw - 32px)); padding:26px; border:1px solid #303640; border-radius:18px; background:#171b21; box-shadow:0 30px 80px #000; }
 .adminLogin label { display:grid; gap:7px; margin:14px 0; color:#aeb5c0; }.adminLogin input { padding:12px; border:1px solid #343b46; border-radius:10px; background:#0d1014; color:white; }
+/* Keep registration readable and scrollable on small screens and at text zoom. */
+.registrationConsentOverlay { position: fixed; inset: 0; z-index: 10000; background: #090c0ff5; overflow-y: auto; padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); display: grid; align-items: start; justify-items: center; }
+.registrationConsentCard { box-sizing: border-box; width: min(100%, 480px); padding: 24px; border: 1px solid #ffffff30; border-radius: 24px; background: #171b20; color: white; display: grid; gap: 18px; }
+.registrationConsentCard label { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; line-height: 1.45; }
+.registrationConsentCard input { width: 22px; height: 22px; flex: 0 0 22px; accent-color: #55b7ff; }
+.registrationConsentCard p { margin: 0; line-height: 1.5; color: #c3c8ce; }
+.registrationConsentCard a { color: #8aceff; text-decoration: underline; }
+.registrationConsentCard button { min-height: 48px; border-radius: 12px; }
+.registrationConsentCard button:disabled { opacity: .45; cursor: not-allowed; }

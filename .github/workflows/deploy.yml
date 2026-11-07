@@ -208,6 +208,7 @@ jobs:
             GOOGLE_CLIENT_SECRET=${{ secrets.OAUTH_GOOGLE_SECRET }}
             VK_CLIENT_ID=${{ secrets.OAUTH_VK_CLIENT_ID }}
             VK_CLIENT_SECRET=${{ secrets.OAUTH_VK_KEY }}
+            VK_IOS_CLIENT_SECRET=${{ secrets.OAUTH_VK_IOS_KEY }}
             YANDEX_CLIENT_ID=${{ secrets.OAUTH_YANDEX_CLIENT_ID }}
             YANDEX_CLIENT_SECRET=${{ secrets.OAUTH_YANDEX_SECRET }}
             APPLE_CLIENT_ID=${{ secrets.OAUTH_APPLE_CLIENT_ID }}

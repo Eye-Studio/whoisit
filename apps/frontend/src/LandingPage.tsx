@@ -1,20 +1,23 @@
 import { CSSProperties, useEffect } from 'react';
 import './landing.css';
+import { LanguageSwitch, useLanguage } from './i18n';
 
-function StoreLinks() {
+function StoreLinks({ language }: { language: 'ru' | 'en' }) {
   return (
-    <div className="landingStores" aria-label="Скачать приложение">
-      <a className="landingStore" href="#download" aria-label="Скачать Кто Там в App Store">
-        <img src="/landing/app-store-badge.svg" alt="Загрузите в App Store" />
+    <div className="landingStores" aria-label={language === 'ru' ? 'Скачать приложение' : 'Download the app'}>
+      <a className="landingStore" href="#download" aria-label={language === 'ru' ? 'Скачать Кто Там в App Store' : 'Download Whoisit on the App Store'}>
+        <img src="/landing/app-store-badge.svg" alt={language === 'ru' ? 'Загрузите в App Store' : 'Download on the App Store'} />
       </a>
-      <a className="landingStore" href="https://play.google.com/store/apps/details?id=ru.net.whoisit" target="_blank" rel="noreferrer" aria-label="Скачать Кто Там в Google Play">
-        <img src="/landing/google-play-badge.png" alt="Доступно в Google Play" />
+      <a className="landingStore" href="https://play.google.com/store/apps/details?id=ru.net.whoisit" target="_blank" rel="noreferrer" aria-label={language === 'ru' ? 'Скачать Кто Там в Google Play' : 'Get Whoisit on Google Play'}>
+        <img src="/landing/google-play-badge.png" alt={language === 'ru' ? 'Доступно в Google Play' : 'Get it on Google Play'} />
       </a>
     </div>
   );
 }
 
 export function LandingPage() {
+  const { language } = useLanguage();
+  const ru = language === 'ru';
   useEffect(() => {
     document.body.classList.add('landingBody');
     document.documentElement.classList.add('landingRoot');
@@ -67,66 +70,67 @@ export function LandingPage() {
         </div>
       </div>
       <header className="landingHeader">
-        <a className="landingBrand" href="/" aria-label="Кто Там — главная"><img src="/landing/logo-kto-tam.png" alt="Кто Там" /></a>
-        <nav aria-label="Основная навигация">
-          <a href="#calls">Видеозвонки</a>
-          <a href="#nearby">Люди рядом</a>
-          <a href="#privacy">Приватность</a>
+        <a className="landingBrand" href="/" aria-label={ru ? 'Кто Там — главная' : 'Whoisit — home'}><img src="/landing/logo-kto-tam.png" alt="Кто Там" /></a>
+        <nav aria-label={ru ? 'Основная навигация' : 'Main navigation'}>
+          <a href="#calls">{ru ? 'Видеозвонки' : 'Video calls'}</a>
+          <a href="#nearby">{ru ? 'Люди рядом' : 'Friends nearby'}</a>
+          <a href="#privacy">{ru ? 'Приватность' : 'Privacy'}</a>
         </nav>
-        <a className="landingWebLink" href="/web">Открыть веб‑версию <span>↗</span></a>
+        <LanguageSwitch />
+        <a className="landingWebLink" href="/web?login=1">{ru ? 'Войти' : 'Sign in'} <span>↗</span></a>
       </header>
 
       <section className="landingHero" data-reveal>
         <div className="landingHeroCopy landingRevealCopy">
-          <span className="landingEyebrow">Свои становятся ближе</span>
-          <h1>Увиделись.<br />Нашлись.<br />Встретились.</h1>
-          <p>Видеозвонки и живая геопозиция для тех, кому есть что сказать друг другу не только в чате.</p>
-          <StoreLinks />
-          <a className="landingInlineWeb" href="/web">или открыть в браузере <span>→</span></a>
+          <span className="landingEyebrow">{ru ? 'Свои становятся ближе' : 'Your people feel closer'}</span>
+          <h1>{ru ? <>Увиделись.<br />Нашлись.<br />Встретились.</> : <>See each other.<br />Find each other.<br />Meet up.</>}</h1>
+          <p>{ru ? 'Видеозвонки и живая геопозиция для тех, кому есть что сказать друг другу не только в чате.' : 'Video calls and live location sharing for people who want to connect beyond text messages.'}</p>
+          <StoreLinks language={language} />
+          <a className="landingInlineWeb" href="/web">{ru ? 'или открыть в браузере' : 'or open in your browser'} <span>→</span></a>
         </div>
         <div className="landingArt landingHeroArt"><img src="/landing/hero-meeting.jpg" alt="Двое друзей выходят из экранов телефонов навстречу друг другу" /></div>
       </section>
 
       <section className="landingFeature landingFeatureCalls" id="calls" data-reveal>
         <div className="landingFeatureCopy landingRevealCopy">
-          <span className="landingIndex">01 — Видеозвонки</span>
-          <h2>Не переписывайся.<br />Позвони.</h2>
-          <p>Сразу видно настроение и слышно голос. Звонок остаётся с тобой в PiP и восстанавливается, если сеть решила пошутить.</p>
-          <a href="/web">Попробовать в веб‑версии <span>→</span></a>
+          <span className="landingIndex">01 — {ru ? 'Видеозвонки' : 'Video calls'}</span>
+          <h2>{ru ? <>Не переписывайся.<br />Позвони.</> : <>Less typing.<br />More talking.</>}</h2>
+          <p>{ru ? 'Сразу видно настроение и слышно голос. Звонок остаётся с тобой в PiP и автоматически восстанавливается при нестабильной связи.' : 'See their mood and hear their voice. Calls stay with you in Picture in Picture and reconnect when the network becomes unstable.'}</p>
+          <a href="/web">{ru ? 'Попробовать в веб‑версии' : 'Try the web app'} <span>→</span></a>
         </div>
         <div className="landingArt landingRevealArt"><img src="/landing/hero-calls.jpg" alt="Мультяшные друзья разговаривают по видеосвязи" /></div>
       </section>
 
       <section className="landingFeature landingFeatureNearby" id="nearby" data-reveal>
         <div className="landingFeatureCopy landingRevealCopy">
-          <span className="landingIndex">02 — Геовстречалка</span>
-          <h2>Вы рядом.<br />Пора увидеться.</h2>
-          <p>Карта показывает друзей неподалёку и помогает встретиться. Последнее место не теряется, а доступ к нему всегда контролируешь ты.</p>
+          <span className="landingIndex">02 — {ru ? 'Геовстречалка' : 'Meet nearby'}</span>
+          <h2>{ru ? <>Вы рядом.<br />Пора увидеться.</> : <>You’re nearby.<br />Time to meet.</>}</h2>
+          <p>{ru ? 'Карта показывает друзей неподалёку и помогает встретиться. Последнее место не теряется, а доступ к нему всегда контролируешь ты.' : 'The map shows nearby friends and helps you meet. Their last shared location stays useful, and you always control who can see yours.'}</p>
         </div>
         <div className="landingArt landingRevealArt"><img src="/landing/hero-nearby.jpg" alt="Двое друзей встречаются у общей точки на карте" /></div>
       </section>
 
       <section className="landingPrivacy" id="privacy" data-reveal>
-        <p>Не карта людей.<br /><b>Карта твоих людей.</b></p>
-        <div><span>Только друзья</span><span>Выборочная видимость</span><span>Можно выключить в любой момент</span></div>
+        <p>{ru ? <>Не карта людей.<br /><b>Карта твоих людей.</b></> : <>Not a map of people.<br /><b>A map of your people.</b></>}</p>
+        <div><span>{ru ? 'Только друзья' : 'Friends only'}</span><span>{ru ? 'Choose who can see you' : 'Selective visibility'}</span><span>{ru ? 'Можно выключить в любой момент' : 'Turn it off at any time'}</span></div>
       </section>
 
       <section className="landingFeedback" data-reveal>
-        <span className="landingEyebrow">Обратная связь</span>
-        <h2>Есть вопрос<br />или идея?</h2>
-        <p>Напиши нам о проблеме, предложении или просто расскажи, чего не хватает в «Кто Там».</p>
-        <a href="/support">Написать нам <span>→</span></a>
+        <span className="landingEyebrow">{ru ? 'Обратная связь' : 'Feedback'}</span>
+        <h2>{ru ? <>Есть вопрос<br />или идея?</> : <>A question<br />or an idea?</>}</h2>
+        <p>{ru ? 'Напиши нам о проблеме, предложении или просто расскажи, чего не хватает в «Кто Там».' : 'Tell us about a problem, share an idea, or let us know what Whoisit is missing.'}</p>
+        <a href="/support">{ru ? 'Написать нам' : 'Contact us'} <span>→</span></a>
       </section>
 
       <section className="landingDownload" id="download" data-reveal>
-        <div><span className="landingEyebrow">Кто там?</span><h2>Давай узнаем.</h2></div>
-        <StoreLinks />
-        <a className="landingDownloadWeb" href="/web">Открыть веб‑версию</a>
+        <div><span className="landingEyebrow">{ru ? 'Кто там?' : 'Who’s there?'}</span><h2>{ru ? 'Давай узнаем.' : 'Let’s find out.'}</h2></div>
+        <StoreLinks language={language} />
+        <a className="landingDownloadWeb" href="/web">{ru ? 'Открыть веб‑версию' : 'Open web app'}</a>
       </section>
 
       <footer className="landingFooter">
         <img src="/landing/logo-kto-tam.png" alt="Кто Там" />
-        <div><a href="/privacy">Конфиденциальность</a><a href="/terms">Условия</a><a href="/support">Поддержка</a><a href="/account-deletion">Удаление аккаунта</a></div>
+        <div><a href="/privacy">{ru ? 'Конфиденциальность' : 'Privacy'}</a><a href="/terms">{ru ? 'Условия' : 'Terms'}</a><a href="/support">{ru ? 'Поддержка' : 'Support'}</a><a href="/account-deletion">{ru ? 'Удаление аккаунта' : 'Delete account'}</a></div>
         <small>© {new Date().getFullYear()} Кто Там</small>
       </footer>
     </main>

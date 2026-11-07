@@ -11,9 +11,10 @@ Treat Whoisit as one product split across three Git repositories. Resolve paths 
 
 1. Read [references/architecture.md](references/architecture.md) for the affected subsystem.
 2. Read [references/workflows.md](references/workflows.md) before editing, building, deploying, or committing.
-3. Read [references/store-review.md](references/store-review.md) for App Store, Google Play, release, privacy, reviewer-data, or native product-scope work.
-4. Inspect the current implementation and `git status` in every affected repository. Documentation describes intent but code remains authoritative.
-5. Preserve unrelated user changes. Never assume all three repositories are clean or synchronized.
+3. Read [references/native-ui-location.md](references/native-ui-location.md) for native UI, maps, location sharing, proximity notifications, camera/PiP, or orientation work.
+4. Read [references/store-review.md](references/store-review.md) for App Store, Google Play, release, privacy, reviewer-data, or native product-scope work.
+5. Inspect the current implementation and `git status` in every affected repository. Documentation describes intent but code remains authoritative.
+6. Preserve unrelated user changes. Never assume all three repositories are clean or synchronized.
 
 ## Maintain cross-platform behavior
 

@@ -91,6 +91,7 @@ const hangupFabSx = {
 
 type CurrentUser = {
   id: string;
+  termsAcceptedAt?: string | null;
   shareId: string;
   displayName?: string | null;
   email?: string | null;
@@ -181,6 +182,10 @@ function getLocalPipSize(el: HTMLDivElement | null) {
 }
 
 export default function App() {
+  // Older server callbacks returned to /, which now belongs to the landing page.
+  if (window.location.pathname === '/' && new URLSearchParams(window.location.search).get('auth') === 'success') {
+    window.history.replaceState({}, '', `/web${window.location.search}`);
+  }
   const path = window.location.pathname;
   if (path === '/') return <LandingPage />;
   if (path === '/admin') return <AdminPage />;
@@ -523,8 +528,30 @@ function MainApp({ rouletteEnabled }: { rouletteEnabled: boolean }) {
   const [controls, showControls] = useState(true);
 
   const [sinkId, setSinkId] = useState<string>('default');
-  const [authOpen, setAuthOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(() => new URLSearchParams(window.location.search).get('login') === '1');
   const [authUser, setAuthUser] = useState<CurrentUser | null>(null);
+  const [personalDataConsent, setPersonalDataConsent] = useState(false);
+  const [marketingConsent, setMarketingConsent] = useState(false);
+  const [adultConfirmation, setAdultConfirmation] = useState(false);
+  const [consentSaving, setConsentSaving] = useState(false);
+  const [consentError, setConsentError] = useState('');
+  useEffect(() => {
+    setPersonalDataConsent(false); setMarketingConsent(false); setAdultConfirmation(false); setConsentError('');
+  }, [authUser?.id]);
+
+  async function saveRegistrationConsent() {
+    if (!personalDataConsent || !adultConfirmation || consentSaving) return;
+    setConsentSaving(true); setConsentError('');
+    try {
+      const response = await fetch(`${BACKEND_URL}/api/user/registration-consent`, {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: '2026-11-06', personalData: true, adult: true, marketing: marketingConsent }),
+      });
+      if (!response.ok) throw new Error('Consent was not saved');
+      await loadCurrentUser();
+    } catch { setConsentError('Не удалось сохранить согласия. Попробуйте ещё раз.'); }
+    finally { setConsentSaving(false); }
+  }
   const [authLoading, setAuthLoading] = useState(true);
   const [phoneInput, setPhoneInput] = useState('');
   const [phoneToken, setPhoneToken] = useState<string | null>(null);
@@ -938,6 +965,7 @@ function MainApp({ rouletteEnabled }: { rouletteEnabled: boolean }) {
   }
 
   async function callFriend(friend: PublicUser) {
+    if (!authUser?.termsAcceptedAt) return;
     const socket = socketRef.current;
     if (!socket || !socketReady) {
       setAuthError('Соединение еще не готово');
@@ -954,6 +982,7 @@ function MainApp({ rouletteEnabled }: { rouletteEnabled: boolean }) {
   }
 
   async function acceptIncomingCall() {
+    if (!authUser?.termsAcceptedAt) return;
     const socket = socketRef.current;
     if (!socket || !incomingCall) return;
     autoMatchRef.current = false;
@@ -1049,6 +1078,16 @@ function MainApp({ rouletteEnabled }: { rouletteEnabled: boolean }) {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get('login') === '1') {
+      params.delete('login');
+      window.history.replaceState({}, '', `${window.location.pathname}${params.size ? `?${params}` : ''}${window.location.hash}`);
+    }
+    if (params.get('auth') === 'error') {
+      setAuthOpen(true);
+      setAuthError('Вход не завершён. Попробуйте ещё раз.');
+      window.history.replaceState({}, '', window.location.pathname);
+      return;
+    }
     if (params.get('auth') !== 'success') return;
 
     if (window.opener && window.opener !== window) {
@@ -1112,18 +1151,9 @@ function MainApp({ rouletteEnabled }: { rouletteEnabled: boolean }) {
   }, []);
 
   function startAuth(provider: string) {
-    const popup = window.open(
-      `${BACKEND_URL}/auth/${provider}`,
-      'whoisit_oauth',
-      'popup=yes,width=520,height=720',
-    );
-
-    if (!popup) {
-      console.warn('OAuth popup blocked by browser');
-      return;
-    }
-
-    setAuthOpen(false);
+    // Same-tab OAuth also works when browser popup blocking or a provider's
+    // Cross-Origin-Opener-Policy severs the callback window's opener.
+    window.location.assign(`${BACKEND_URL}/auth/${provider}`);
   }
 
   function onLocalPipPointerDown(event: React.PointerEvent<HTMLDivElement>) {
@@ -1239,6 +1269,22 @@ function MainApp({ rouletteEnabled }: { rouletteEnabled: boolean }) {
 
   return (
     <div className="stage" onClick={() => showControls(val => !val)}>
+      {authUser && !authUser.termsAcceptedAt && (
+        <div className="registrationConsentOverlay" onClick={event => event.stopPropagation()}>
+          <section className="registrationConsentCard" role="dialog" aria-modal="true" aria-labelledby="registration-consent-title">
+            <h2 id="registration-consent-title">Правила Кто Там · 18+</h2>
+            <label><input type="checkbox" checked={personalDataConsent} disabled={consentSaving} onChange={event => setPersonalDataConsent(event.target.checked)} />Соглашаюсь на обработку персональных данных</label>
+            <a href="/privacy" target="_blank" rel="noopener noreferrer">Политика конфиденциальности</a>
+            <label><input type="checkbox" checked={marketingConsent} disabled={consentSaving} onChange={event => setMarketingConsent(event.target.checked)} />Соглашаюсь на маркетинговые коммуникации</label>
+            <p>Необязательно. Отказ не ограничивает использование приложения.</p>
+            <label><input type="checkbox" checked={adultConfirmation} disabled={consentSaving} onChange={event => setAdultConfirmation(event.target.checked)} />Мне исполнилось 18 лет</label>
+            <p>Нажимая «Принять и продолжить», вы принимаете условия <a href="/terms" target="_blank" rel="noopener noreferrer">пользовательского соглашения</a>.</p>
+            <button disabled={consentSaving || !personalDataConsent || !adultConfirmation} onClick={() => void saveRegistrationConsent()}>Принять и продолжить</button>
+            {consentError && <p role="alert">{consentError}</p>}
+            <button disabled={consentSaving} onClick={() => void logout()}>Выйти</button>
+          </section>
+        </div>
+      )}
       <Space mood={spaceMood} />
       <video ref={remoteVideoRef} className={`remoteVideo ${remoteFit} ${dotClass === 'dotInCall' ? 'visible' : ''}`} autoPlay playsInline />
       
@@ -1264,6 +1310,20 @@ function MainApp({ rouletteEnabled }: { rouletteEnabled: boolean }) {
       <nav className="appLegalLinks" onClick={(event) => event.stopPropagation()}>
         <a href="/privacy">Конфиденциальность</a><a href="/terms">Условия</a><a href="/support">Поддержка</a>
       </nav>
+
+      {!rouletteEnabled && !authLoading && !authUser && status === 'idle' && !incomingCall && !outgoingCallId && (
+        <button
+          className="bottomLoginTrigger"
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            setAuthOpen(true);
+          }}
+        >
+          <span aria-hidden="true">↗</span>
+          Войти
+        </button>
+      )}
 
       <div className={`topBar`}>
         {/* <div className="badges">

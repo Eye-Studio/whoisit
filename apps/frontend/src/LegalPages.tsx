@@ -6,7 +6,7 @@ const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || window.location.origin;
 export type LegalPageKind = 'privacy' | 'terms' | 'support' | 'account-deletion';
 
 const updated = { ru: '5 августа 2026 года', en: 'August 5, 2026' };
-const privacyUpdated = { ru: '7 сентября 2026 года', en: 'September 7, 2026' };
+const privacyUpdated = { ru: '8 сентября 2026 года', en: 'September 8, 2026' };
 
 export function LegalPage({ kind }: { kind: LegalPageKind }) {
   const { language } = useLanguage();
@@ -58,6 +58,7 @@ function Privacy({ language }: { language: AppLanguage }) {
     <p>On iOS, after camera permission has been granted, ARKit may also use the camera while the animated dot background is visible, to track your phone's movement. These AR camera images are processed locally, are not stored by the service, and are not transmitted to other users. The system camera indicator may therefore appear outside a call. AR tracking pauses when the app displays incoming video or is no longer active.</p>
     <h2>Purposes and recipients</h2>
     <p>We use data for sign-in, profiles, finding known contacts, calls, the friends map, notifications, security, blocking, reports, and support. These functions rely on hosting and TURN infrastructure, Apple APNs/PushKit, Google Firebase Cloud Messaging, and your selected sign-in providers. Maps use Apple MapKit on iOS and Yandex MapKit on Android; the provider may process map requests, IP address, device information, and location under its own privacy terms. We do not sell personal data or use it for cross-service advertising tracking.</p>
+    <p>When you choose VK ID sign-in on iOS, the VK ID SDK processes the profile details you authorize and a device identifier needed for authentication. VK also receives interactions with the sign-in interface for login analytics. These SDK interactions are separate from call contents: Whoisit does not send call audio, video, or friends' locations to VK ID. Other sign-in methods remain available.</p>
     <h2>Retention and deletion</h2>
     <p>Account data is retained while the account exists. You can delete your account and associated personal data inside the app or submit a <a href="/account-deletion">web deletion request</a>. Limited records may be retained where required for security, support, or legal compliance.</p>
     <h2>Your choices and security</h2>
@@ -85,6 +86,7 @@ function Privacy({ language }: { language: AppLanguage }) {
     <p>В iOS после выдачи разрешения ARKit также может использовать камеру, пока виден анимированный фон с точками, для отслеживания движения телефона. Эти изображения обрабатываются только на устройстве, не сохраняются сервисом и не передаются другим пользователям. Поэтому системный индикатор камеры может появляться вне звонка. AR-слежение приостанавливается при показе входящего видео и когда приложение неактивно.</p>
     <h2>Цели и получатели</h2>
     <p>Данные используются для входа, профиля, поиска знакомых, звонков, карты друзей, уведомлений, безопасности, блокировок, рассмотрения жалоб и поддержки. Для этих функций задействуются инфраструктура хостинга и TURN, Apple APNs/PushKit, Google Firebase Cloud Messaging и выбранные пользователем провайдеры входа. Карты используют Apple MapKit в iOS и Yandex MapKit в Android; поставщик карты может обрабатывать запросы карт, IP-адрес, сведения об устройстве и геолокацию согласно своей политике конфиденциальности. Данные не продаются и не используются для межсервисного рекламного отслеживания.</p>
+    <p>При выборе входа через VK ID в iOS пакет VK ID SDK обрабатывает разрешённые вами данные профиля и идентификатор устройства, необходимый для авторизации. VK также получает сведения о взаимодействии с интерфейсом входа для аналитики авторизации. Эти события не являются содержимым звонков: «Кто Там» не передаёт в VK ID аудио, видео звонков или местоположение друзей. Можно выбрать другой доступный способ входа.</p>
     <h2>Хранение и удаление</h2>
     <p>Данные аккаунта хранятся, пока аккаунт существует. Пользователь может удалить аккаунт и связанные персональные данные внутри приложения. Доступен также <a href="/account-deletion">веб-запрос на удаление</a>. Ограниченные записи могут сохраняться, когда это необходимо для безопасности, обработки обращения или исполнения закона.</p>
     <h2>Права и безопасность</h2>

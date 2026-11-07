@@ -3,7 +3,12 @@ import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
 import { VitePWA } from "vite-plugin-pwa";
 
-export default defineConfig({
+export default defineConfig(({ command, mode }) => ({
+  // Production is served behind the same-origin /api and /auth proxy.
+  // Never bake a developer's .env.local localhost URL into a public release.
+  define: command === 'build' && mode === 'production'
+    ? { 'import.meta.env.VITE_BACKEND_URL': JSON.stringify('') }
+    : undefined,
   plugins: [
     react(),
     svgr(),
@@ -17,6 +22,7 @@ export default defineConfig({
       workbox: {
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [
+          /^\/(privacy|terms|support|account-deletion)(\/|$)/,
           /^\/auth\//,
           /^\/api\//,
           /^\/socket\.io\//,
@@ -29,4 +35,4 @@ export default defineConfig({
   server: {
     port: 5173,
   },
-});
+}));
