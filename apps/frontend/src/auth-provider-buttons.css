@@ -1,0 +1,32 @@
+.identityOptions { min-width: 0; }
+.identityIntro { margin: 0 0 16px; color: #acafb8; font: 400 13px/1.5 system-ui, sans-serif; }
+.identityButtons { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.identityButton {
+  box-sizing: border-box; display: grid; grid-template-columns: 24px minmax(0, 1fr) 24px;
+  align-items: center; column-gap: 10px; width: 100%; min-width: 0; min-height: 52px;
+  margin: 0; padding: 12px 16px; border: 1px solid #747775; border-radius: 14px;
+  background: #fff; color: #1f1f1f; font: 500 15px/24px system-ui, sans-serif;
+  text-align: center; letter-spacing: 0; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
+}
+.identityButton--apple { color: #000; border-color: transparent; }
+.identityButton--yandex, .identityButton--vk { border-color: #ffffff16; }
+.identityIcon, .identityTrailing { display: grid; place-items: center; width: 24px; height: 24px; min-width: 0; }
+.identityIcon svg { display: block; width: 24px; height: 24px; fill: currentColor; }
+.identityIcon img { display: block; width: 20px; height: 20px; object-fit: contain; }
+.identityLabel { min-width: 0; overflow-wrap: anywhere; }
+.identityButton:focus-visible { outline: 3px solid #a8dbba; outline-offset: 4px; }
+@media (hover: hover) {
+  .identityButton:not(:disabled):hover { background: #f2f3f4; border-color: #d2d5d8; box-shadow: 0 4px 16px #0002; transform: translateY(-1px); }
+}
+.identityButton:not(:disabled):active { background: #e7e9ec; transform: scale(.985); box-shadow: none; }
+.identityButton:disabled { cursor: wait; opacity: .58; }
+.identityButton:disabled[aria-label] .identityLabel { opacity: 1; }
+.identitySpinner { width: 15px; height: 15px; border: 2px solid #1f1f1f30; border-top-color: #1f1f1f; border-radius: 50%; animation: identitySpin 650ms linear infinite; }
+.identityDivider { display: flex; align-items: center; gap: 12px; margin: 21px 0 1px; color: #8e929e; font: 400 11px/1.4 system-ui, sans-serif; }
+.identityDivider::before, .identityDivider::after { content: ''; flex: 1; height: 1px; background: #ffffff12; }
+.identityOptions--linking .identityButtons { gap: 8px; }
+body:has(.identityOptions) .cookieSettings { display: none; }
+@keyframes identitySpin { to { transform: rotate(360deg); } }
+@media (max-width: 359px) { .identityButton { padding-inline: 12px; font-size: 13px; column-gap: 6px; } }
+@media (prefers-reduced-motion: reduce) { .identityButton { transition: none; } .identitySpinner { animation-duration: 1500ms; } }

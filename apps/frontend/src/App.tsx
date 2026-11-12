@@ -2,6 +2,7 @@ import { FC, HTMLAttributes, PropsWithChildren, useCallback, useContext, useEffe
 import { io, Socket } from 'socket.io-client';
 import { createPeerConnection, Role } from './webrtc';
 import Fab from '@mui/material/Fab';
+import { AuthProviderButtons } from './AuthProviderButtons';
 import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import StopRoundedIcon from '@mui/icons-material/StopRounded';
 import CallEndRoundedIcon from '@mui/icons-material/CallEndRounded';
@@ -1383,21 +1384,7 @@ function MainApp({ rouletteEnabled }: { rouletteEnabled: boolean }) {
             </div>
             {!authUser && (
               <div className="authContent">
-                <div className="authButtons">
-                  {availableAuthProviders.map((provider) => (
-                    <button
-                      key={provider.id}
-                      className={`authProvider authProvider-${provider.id}`}
-                      onClick={() => startAuth(provider.id)}
-                      aria-label={`Войти через ${provider.label}`}
-                      title={provider.label}
-                    >
-                      <span className={`providerLogo providerLogo-${provider.id}`}>
-                        <ProviderIcon provider={provider.id} />
-                      </span>
-                    </button>
-                  ))}
-                </div>
+                <AuthProviderButtons providers={availableAuthProviders} onSelect={startAuth} />
 
                 <div className="phoneAuth">
                   <label className="phoneLabel" htmlFor="phone-login">Телефон</label>
@@ -1444,21 +1431,7 @@ function MainApp({ rouletteEnabled }: { rouletteEnabled: boolean }) {
                 <div className="socialSection">
                   <div className="socialTitle">Привязать вход</div>
                   {availableAuthProviders.length > 0 ? (
-                    <div className="authButtons compact">
-                      {availableAuthProviders.map((provider) => (
-                        <button
-                          key={provider.id}
-                          className={`authProvider authProvider-${provider.id}`}
-                          onClick={() => startAuth(provider.id)}
-                          aria-label={`Привязать ${provider.label}`}
-                          title={provider.label}
-                        >
-                          <span className={`providerLogo providerLogo-${provider.id}`}>
-                            <ProviderIcon provider={provider.id} />
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+                    <AuthProviderButtons providers={availableAuthProviders} onSelect={startAuth} linking />
                   ) : (
                     <div className="emptyText">Все способы входа уже привязаны</div>
                   )}
